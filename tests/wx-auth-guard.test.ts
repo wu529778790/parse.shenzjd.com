@@ -169,8 +169,10 @@ describe("wx-auth guard (解析接口强制认证)", () => {
         }
       )
     );
-    const checkUrl = String(fetchMock.mock.calls[0][0]);
-    expect(checkUrl).toContain("token=cookie.token.wins");
+    const [checkUrl, checkInit] = fetchMock.mock.calls[0];
+    // 2026-11-30：网页凭证改走 X-Wx-Auth-Token 头，绝不进 URL
+    expect(String(checkUrl)).not.toContain("token=");
+    expect(checkInit.headers["x-wx-auth-token"]).toBe("cookie.token.wins");
     expect(parseSpy).toHaveBeenCalledTimes(1);
   });
 

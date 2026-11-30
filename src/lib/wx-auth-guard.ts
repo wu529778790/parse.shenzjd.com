@@ -6,9 +6,12 @@
  *       共享），浏览器访问解析接口时自动携带，服务端在此读取并校验。
  *       小程序端没有 Cookie，登录后通过 Authorization: Bearer <token> 头携带同一
  *       token（校验链路相同，无需身份特判）；Cookie 优先，无 Cookie 凭证时才取 Bearer。
- * 校验：远程调 wx-auth 的 /api/auth/check?token=xxx —— 权威校验（查用户表
+ * 校验：远程调 wx-auth 的 /api/auth/check —— 权威校验（查用户表
  *       active 状态，取关/封禁即失效），不共享密钥。地址与重试见
  *       lib/wx-auth-endpoint.ts（内网优先，瞬时失败自愈一次）。
+ *       凭证一律走请求头（2026-11-30）：网页通道 `X-Wx-Auth-Token`，小程序通道
+ *       `Authorization: Bearer`。此前网页 token 拼在 `?token=` 上——wx-auth 公网
+ *       回源时 URL 会被访问日志抄走（token 1 天~10 年有效），等于长期泄露。
  * 缓存：校验结果按 token 缓存 10 分钟（策略经确认：长缓存减少外部请求，代价是取关后
  *       最长 10 分钟内仍可解析）；「明确未认证」也缓存（防刷），「认证服务异常」不缓存
  *       （fail closed 拒绝本次，服务恢复后立即生效）。
@@ -62,11 +65,12 @@ function cacheSet<K, V>(map: Map<K, V>, key: K, value: V): void {
  * 2. 无 Cookie 凭证时取 Authorization: Bearer <token>（小程序端）→ viaBearer=true
  *
  * 通道必须保真传递给 wx-auth（2026-10-20 修复）：wx-auth 的网页清退闸门只作用
- * query/Cookie 通道（3 段 mp: 网页 token 与小程序 token 格式相同，通道是唯一区分）。
- * 此前本模块把 Bearer 里取出的 token 也改经 `check?token=` query 转发——闸门把
- * 小程序老 token（10-15 前签发）当成网页 token 全部清退，小程序用户解析恒 401，
- * 且小程序无法发版修复。现在 Bearer 来源的凭证继续走 Bearer 头转发（豁免闸门），
- * Cookie 来源照走 query（闸门语义不变）。
+ * query/Cookie/`X-Wx-Auth-Token` 通道（3 段 mp: 网页 token 与小程序 token 格式相同，
+ * 通道是唯一区分）。此前本模块把 Bearer 里取出的 token 也改经 `check?token=` query
+ * 转发——闸门把小程序老 token（10-15 前签发）当成网页 token 全部清退，小程序用户
+ * 解析恒 401，且小程序无法发版修复。现在 Bearer 来源的凭证继续走 Bearer 头转发
+ * （豁免闸门），Cookie 来源改走 `X-Wx-Auth-Token` 请求头（网页通道，闸门语义不变；
+ * 2026-11-30 起不再拼 query，避免 token 进 wx-auth 访问日志）。
  */
 export interface WxAuthCredential {
   token: string | null;
@@ -138,18 +142,18 @@ export async function checkWxAuthToken(
   let authenticated = false;
   let checkError = false;
   try {
-    const response = await wxAuthFetch(
-      viaBearer ? "/api/auth/check" : `/api/auth/check?token=${encodeURIComponent(token)}`,
-      {
-        headers: {
-          "user-agent": "parse.shenzjd.com/auth-guard",
-          // 通道保真：Bearer 凭证经 Authorization 头转发（wx-auth 按小程序/代理通道
-          // 处理，豁免网页清退闸门）；经 query 转发会被闸门当成网页 token 清退
-          ...(viaBearer ? { authorization: `Bearer ${token}` } : {}),
-        },
-        timeoutMs: AUTH_FETCH_TIMEOUT_MS,
-      }
-    );
+    const response = await wxAuthFetch("/api/auth/check", {
+      headers: {
+        "user-agent": "parse.shenzjd.com/auth-guard",
+        // 通道保真：Bearer 凭证经 Authorization 头转发（wx-auth 按小程序/代理通道
+        // 处理，豁免网页清退闸门）；网页凭证经 X-Wx-Auth-Token 头转发（网页通道，
+        // 闸门照旧）。两者都不进 URL（2026-11-30）
+        ...(viaBearer
+          ? { authorization: `Bearer ${token}` }
+          : { "x-wx-auth-token": token }),
+      },
+      timeoutMs: AUTH_FETCH_TIMEOUT_MS,
+    });
     if (response.ok) {
       const data = await response.json();
       authenticated = data?.authenticated === true;
@@ -197,18 +201,15 @@ export async function getWxAuthUser(request: Request): Promise<{
   let isAdmin = false;
   let checkError = false;
   try {
-    const response = await wxAuthFetch(
-      cred.viaBearer
-        ? "/api/auth/userinfo"
-        : `/api/auth/userinfo?token=${encodeURIComponent(token)}`,
-      {
-        headers: {
-          "user-agent": "parse.shenzjd.com/auth-guard",
-          ...(cred.viaBearer ? { authorization: `Bearer ${token}` } : {}),
-        },
-        timeoutMs: AUTH_FETCH_TIMEOUT_MS,
-      }
-    );
+    const response = await wxAuthFetch("/api/auth/userinfo", {
+      headers: {
+        "user-agent": "parse.shenzjd.com/auth-guard",
+        ...(cred.viaBearer
+          ? { authorization: `Bearer ${token}` }
+          : { "x-wx-auth-token": token }),
+      },
+      timeoutMs: AUTH_FETCH_TIMEOUT_MS,
+    });
     if (response.ok) {
       const data = await response.json();
       authenticated = data?.authenticated === true;
