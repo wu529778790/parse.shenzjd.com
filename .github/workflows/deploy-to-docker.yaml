@@ -140,7 +140,13 @@ jobs:
         with:
           host: ${{ secrets.DEPLOY_HOST }}
           username: ${{ secrets.DEPLOY_USER }}
-          password: ${{ secrets.DEPLOY_PASSWORD }}
+          # 2026-12-11：服务器 sshd 已关闭密码登录（PasswordAuthentication no，
+          # 只允许 pubkey），deploy job 连续两次卡在
+          # `ssh: handshake failed: unable to authenticate, attempted methods [none]`。
+          # 改为专用部署密钥：公钥在 ubuntu 的 authorized_keys（注释
+          # github-actions-deploy@parse.shenzjd.com），私钥存仓库 secret DEPLOY_KEY。
+          # DEPLOY_PASSWORD 保留不用，等确认无其他工具依赖后可删。
+          key: ${{ secrets.DEPLOY_KEY }}
           # drone-ssh 默认命令超时 10m。2026-09-23 的部署正是死在这里：GHCR 拉取
           # 抖动（3 个层 Download complete 后迟迟不落地），10 分钟到点被掐断
           # 「Run Command Timeout」，镜像没换成、容器没重启（旧容器继续服务）。
