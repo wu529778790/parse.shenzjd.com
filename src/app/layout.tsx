@@ -111,6 +111,16 @@ export default function RootLayout({
           src="https://unpkg.com/@wu529778790/site-navbar@latest/dist/site-navbar.wc.js"
           defer
         />
+        {/* 自建 Umami 统计（2026-12-11）：analytics.shenzjd.com 新建站点 parse.shenzjd.com。
+            - defer：不阻塞首屏，Umami 不在关键路径上，故不加 preconnect
+            - data-domains：只在生产域名上报，本地 dev / fork 站不串数据
+            - App Router 的软导航由 Umami 的 history API 监听自动追踪，无需手动 track() */}
+        <script
+          src="https://analytics.shenzjd.com/script.js"
+          defer
+          data-website-id="06deec48-7c55-4634-b767-f352b402d0b9"
+          data-domains="parse.shenzjd.com"
+        />
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{
