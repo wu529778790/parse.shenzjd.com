@@ -31,9 +31,37 @@ let visitorCookieCache = "";
 let visitorCookieExpireAt = 0;
 const VISITOR_COOKIE_TTL_MS = 25 * 60 * 1000;
 
+/** 微博用户主页（非单条微博/视频） */
+function isWeiboProfileUrl(rawUrl) {
+  try {
+    const u = new URL(rawUrl);
+    const host = u.hostname.toLowerCase();
+    return (
+      (host === "weibo.com" || host.endsWith(".weibo.com")) &&
+      /^\/u\/\d+\/?$/.test(u.pathname)
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** 微博直播间接口/页面（非视频/图文微博） */
+function isWeiboLiveUrl(rawUrl) {
+  try {
+    const u = new URL(rawUrl);
+    const host = u.hostname.toLowerCase();
+    return (
+      host.startsWith("wblive") || u.pathname.includes("/wblive/room/play")
+    );
+  } catch {
+    return false;
+  }
+}
+
 /**
- * 从各种微博分享链接形态中提取视频 oid（形如 "1034:5336206955708503"）。
- * 支持：tv/show/{id}、show?fid={id}、video.weibo.com/show、纯数字等。
+ * 从各种微博分享链接形态中提取视频 oid 或单条微博 id（16 位纯数字 mid 或 8-16 位 base62 bid）。
+ * 支持：tv/show/{id}、show?fid={id}、video.weibo.com/show、weibo.com/{uid}/{bid}、
+ * m.weibo.cn/{detail|status}/{bid}、纯数字 mid 等。
  */
 function extractId(rawUrl) {
   let id = null;
@@ -51,6 +79,26 @@ function extractId(rawUrl) {
   if (!id) {
     const m = rawUrl.match(/(\d{16})/);
     id = m ? m[1] : null;
+  }
+  // 详情页短码 bid：weibo.com/{uid}/{bid}（如 R6jDqs3Wt）或 m.weibo.cn/detail/{bid}
+  if (!id) {
+    try {
+      const u = new URL(rawUrl);
+      const host = u.hostname.toLowerCase();
+      const mBid = u.pathname.match(
+        /^\/(?:\d+|detail|status)\/([A-Za-z0-9]{8,16})\/?$/
+      );
+      if (
+        mBid &&
+        (host === "weibo.com" ||
+          host.endsWith(".weibo.com") ||
+          host === "m.weibo.cn")
+      ) {
+        id = mBid[1];
+      }
+    } catch {
+      /* ignore */
+    }
   }
   return id ? decodeURIComponent(id) : null;
 }
@@ -181,16 +229,21 @@ function extractFromMWeibo(json) {
   const time = mblog.created_at || "";
   const base = { title, author, avatar, time };
 
-  // 1) 视频：page_info.media_info 多级降级取直链
+  // 1) 视频：page_info.media_info / urls 多级降级取最高清直链
   const pageInfo = mblog.page_info || {};
   const media = pageInfo.media_info || {};
+  const urls = pageInfo.urls || {};
   const mediaUrl =
     pageInfo.media_url ||
+    urls.mp4_1080p_mp4 ||
+    urls.mp4_720p_mp4 ||
+    urls.mp4_hd_mp4 ||
+    media.mp4_1080p_mp4 ||
+    media.mp4_720p_mp4 ||
+    media.mp4_hd_mp4 ||
     media.stream_url_hd ||
     media.stream_url ||
     media.mp4_hd_url ||
-    media.mp4_720p_mp4 ||
-    media.mp4_hd_mp4 ||
     media.mp4_ld_mp4 ||
     media.mp4_url ||
     media.mp4_sd_url ||
@@ -262,16 +315,8 @@ function extractFromComponent(json) {
   };
 }
 
-async function weibo(url) {
-  const id = extractId(url);
-  if (!id) return null;
-
-  // 游客凭据（自动获取，无需配置）
-  const cookie = await getVisitorCookie();
-
-  // 1) 官方 tv/api/component（oid=fid）：唯一能把 fid（1034:xxx）映射到微博的公开接口，
-  //    返回多清晰度直链 + mid（真实 status id）。
-  const cJson = await fetchJson(
+async function fetchWeiboComponent(id, cookie) {
+  return fetchJson(
     `https://weibo.com/tv/api/component?page=/tv/show/${encodeURIComponent(id)}`,
     {
       method: "POST",
@@ -287,53 +332,89 @@ async function weibo(url) {
       )}`,
     }
   );
-  const fromC = extractFromComponent(cJson);
-  if (fromC && fromC.url) {
-    // 2) 用 mid 再查 m.weibo.cn 详情，补全标题（正文）、头像、时间等元数据
-    let meta = fromC;
-    if (fromC.mid) {
-      const mJson = await fetchJson(
-        `https://m.weibo.cn/statuses/show?id=${encodeURIComponent(fromC.mid)}`,
-        {
-          headers: {
-            "User-Agent": UA_MOBILE,
-            Cookie: cookie,
-            Referer: "https://m.weibo.cn/",
-            "X-Requested-With": "XMLHttpRequest",
-            "MWeibo-Pwa": "1",
-            Accept: "application/json, text/plain, */*",
-          },
-        }
-      );
-      const fromM = extractFromMWeibo(mJson);
-      if (fromM) {
-        // 视频场景：url/type 以 component 结果为准（fromM 可能因无视频被归类为 image/text）
-        meta = { ...fromC, ...fromM, url: fromC.url, type: "video" };
-      }
+}
+
+async function fetchMWeiboStatus(id, cookie) {
+  return fetchJson(
+    `https://m.weibo.cn/statuses/show?id=${encodeURIComponent(id)}`,
+    {
+      headers: {
+        "User-Agent": UA_MOBILE,
+        Cookie: cookie,
+        Referer: "https://m.weibo.cn/",
+        "X-Requested-With": "XMLHttpRequest",
+        "MWeibo-Pwa": "1",
+        Accept: "application/json, text/plain, */*",
+      },
     }
-    // 剔除 mid 字段（避免冗余，且不在响应中暴露微博内部 id）
-    const data = { ...meta };
-    delete data.mid;
-    return { code: 200, msg: "解析成功", data };
+  );
+}
+
+async function weibo(url) {
+  if (isWeiboProfileUrl(url)) {
+    return {
+      code: 400,
+      msg: "该链接是微博用户主页，不是单条微博或视频：请打开具体微博，点右上角「复制链接」后再解析",
+    };
+  }
+  if (isWeiboLiveUrl(url)) {
+    return {
+      code: 400,
+      msg: "该链接是微博直播间地址，暂仅支持解析微博视频和图文",
+    };
   }
 
-  // 3) 降级：m.weibo.cn 单条详情（id 可能本身是 status mid，如 layerid / weibo.com/{uid}/{mid} 链接）
-  //    注意：必须带 X-Requested-With 等 H5 头，否则返回 HTML 错误页而非 JSON
-  const uid = id.includes(":") ? id.split(":")[1] : id;
-  const mJson = await fetchJson(`https://m.weibo.cn/statuses/show?id=${encodeURIComponent(uid)}`, {
-    headers: {
-      "User-Agent": UA_MOBILE,
-      Cookie: cookie,
-      Referer: "https://m.weibo.cn/",
-      "X-Requested-With": "XMLHttpRequest",
-      "MWeibo-Pwa": "1",
-      Accept: "application/json, text/plain, */*",
-    },
-  });
+  const id = extractId(url);
+  if (!id) return null;
+
+  // 游客凭据（自动获取，无需配置）
+  const cookie = await getVisitorCookie();
+
+  // 含 ":" 的 oid（如 1034:xxx）或 16 位纯数字 mid 走 tv/api/component；
+  // 字母数字短码 bid（如 weibo.com/{uid}/R6jDqs3Wt）先走 m.weibo.cn 查详情与 object_id
+  const isBid = !id.includes(":") && !/^\d+$/.test(id);
+  if (!isBid) {
+    const cJson = await fetchWeiboComponent(id, cookie);
+    const fromC = extractFromComponent(cJson);
+    if (fromC && fromC.url) {
+      // 2) 用 mid 再查 m.weibo.cn 详情，补全标题（正文）、头像、时间等元数据
+      let meta = fromC;
+      if (fromC.mid) {
+        const mJson = await fetchMWeiboStatus(fromC.mid, cookie);
+        const fromM = extractFromMWeibo(mJson);
+        if (fromM) {
+          // 视频场景：url/type 以 component 结果为准（fromM 可能因无视频被归类为 image/text）
+          meta = { ...fromC, ...fromM, url: fromC.url, type: "video" };
+        }
+      }
+      const data = { ...meta };
+      delete data.mid;
+      return { code: 200, msg: "解析成功", data };
+    }
+  }
+
+  // 3) m.weibo.cn 单条详情（支持 bid 短码、mid、layerid 等）
+  const mJson = await fetchMWeiboStatus(id, cookie);
   const fromM = extractFromMWeibo(mJson);
-  // 视频 / 图片 / 纯文字微博都算解析成功（data.type 区分媒体类型），
-  // 只有完全拿不到内容时才走 null → 外层统一报「解析失败」
   if (fromM) {
+    // 若详情里带视频 object_id（如 1034:xxx），尝试用 component 拿更高清直链（1080P/2K）
+    const oid = mJson?.data?.page_info?.object_id;
+    if (oid && String(oid).includes(":")) {
+      const cJson = await fetchWeiboComponent(oid, cookie);
+      const fromC = extractFromComponent(cJson);
+      if (fromC?.url) {
+        return {
+          code: 200,
+          msg: "解析成功",
+          data: {
+            ...fromM,
+            cover: fromM.cover || fromC.cover,
+            url: fromC.url,
+            type: "video",
+          },
+        };
+      }
+    }
     return { code: 200, msg: "解析成功", data: fromM };
   }
 

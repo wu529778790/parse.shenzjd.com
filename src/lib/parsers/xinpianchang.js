@@ -25,23 +25,38 @@ function extractFromHtml(html) {
 }
 
 async function xinpianchangParse(shareUrl) {
-  const res = await fetch(shareUrl, {
-    headers: {
-      "User-Agent":
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/84.0.4147.125 Safari/537.3",
-      "Upgrade-Insecure-Requests": "1",
-      Referer: "https://www.xinpianchang.com/",
-    },
-  });
+  let res;
+  try {
+    res = await fetch(shareUrl, {
+      headers: {
+        "User-Agent":
+          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/84.0.4147.125 Safari/537.3",
+        "Upgrade-Insecure-Requests": "1",
+        Referer: "https://www.xinpianchang.com/",
+      },
+      signal: AbortSignal.timeout(10000),
+    });
+  } catch (error) {
+    const isTimeout = error?.name === "TimeoutError";
+    return {
+      code: isTimeout ? 504 : 502,
+      msg: isTimeout ? "新片场请求超时，请稍后重试" : "新片场网络请求失败，请稍后重试",
+    };
+  }
   const html = await res.text();
 
   const extracted = extractFromHtml(html);
 
   if (!extracted.nextData) {
-    // 2026-10-19 实测：新片场已上线 JS 挑战类反爬（403 + 「Embed Iframe」
-    // 渐变挑战页，需真实浏览器执行 JS 才能通过），纯服务端请求一律 403。
-    // 区分报错，避免笼统的「无 __NEXT_DATA__」让人误以为是页面结构变化。
-    if (res.status === 403 || html.includes("Embed Iframe")) {
+    // 2026-10-19 / 2026-12-20 线上实证：新片场 WAF 挑战页可能返回 HTTP 403 +
+    // 「Embed Iframe」，也可能返回 HTTP 200 + x-tt-system-error / _waf_captcha_token
+    // 验证码页，纯服务端请求无法执行 JS 通过挑战。统一归为反爬拦截。
+    if (
+      res.status === 403 ||
+      res.headers.get("x-tt-system-error") ||
+      html.includes("Embed Iframe") ||
+      html.includes("_waf_captcha_token")
+    ) {
       return { code: 400, msg: "新片场反爬拦截，暂时无法解析该链接" };
     }
     return { code: 400, msg: "新片场页面无 __NEXT_DATA__" };

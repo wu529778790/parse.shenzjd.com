@@ -235,9 +235,16 @@ async function douyin(url) {
             /* 网络异常跳过该 URL，尝试下一个 */
           }
         }
-        // 整组 UA × 全部候选 URL 都被反爬命中：出口 IP 级拦截，换 UA 无用。
+        // 整组 UA 几乎全被反爬命中且没拿到任何数据块：出口 IP 级拦截，换 UA 无用
+        // （2026-12 线上日志曾因 4 个候选里 1 个超时/非 challenge 导致单次仍打满 18 次）。
+        // 至少命中半数以上反爬且无任何 _ROUTER_DATA 结构时立即跳过剩余 UA 组，
         // 第二轮（带本轮捕获的 ttwid）仍会照常进行。
-        if (!videoInfo && !passParsed && passChallenge === tryUrls.length) {
+        if (
+          !videoInfo &&
+          !passParsed &&
+          passChallenge > 0 &&
+          passChallenge >= Math.max(1, tryUrls.length - 1)
+        ) {
           break;
         }
       }

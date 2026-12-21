@@ -126,6 +126,7 @@ async function fetchWithRedirects(target) {
   let response = await fetch(target, {
     headers: xhsHeaders(),
     redirect: "manual",
+    signal: AbortSignal.timeout(10000),
   });
 
   // 手动跟随重定向（最多跟 5 次）
@@ -143,6 +144,7 @@ async function fetchWithRedirects(target) {
       // 带上 Referer 避免被拦截
       headers: xhsHeaders({ Referer: response.url }),
       redirect: "manual",
+      signal: AbortSignal.timeout(10000),
     });
   }
 
@@ -356,6 +358,25 @@ async function xhs(url) {
       return output(400, "请求失败，未获取到页面内容");
     }
 
+    // 链接指向发现页/首页（/explore 无 noteId）或用户主页（/user/profile/...）：
+    // 2026-12 线上 6 次用户贴了 `xiaohongshu.com/explore?secondshare=...`（漏掉路径里的 noteId），
+    // 明确提示缺少笔记 ID，而不是报笼统的「数据结构不匹配」。
+    try {
+      const parsedFinal = new URL(finalUrl);
+      if (
+        parsedFinal.hostname.toLowerCase().includes("xiaohongshu.com") &&
+        (/^\/explore\/?$/.test(parsedFinal.pathname) ||
+          /^\/user\/profile\/[^/]+\/?$/.test(parsedFinal.pathname))
+      ) {
+        return output(
+          400,
+          "该链接缺少笔记 ID（可能是小红书首页或用户主页），请打开具体笔记后重新复制链接"
+        );
+      }
+    } catch {
+      /* ignore */
+    }
+
     // 检查是否被小红书拦截或跳转到了非笔记页
     if (
       (finalUrl.includes("xhslink.com") || finalUrl.includes("xhslink.cn")) &&
@@ -484,7 +505,10 @@ async function xhs(url) {
     return output(404, DELETED_CONTENT_MSG);
   } catch (error) {
     logger.error("xhs parse error:", error);
-    return output(500, "服务器内部错误");
+    if (error?.name === "TimeoutError") {
+      return output(504, "小红书请求超时，请稍后重试");
+    }
+    return output(502, "小红书网络请求失败，请稍后重试");
   }
 }
 

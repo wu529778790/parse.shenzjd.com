@@ -48,17 +48,33 @@ function extractFromHtml(html) {
 }
 
 async function meipaiParse(shareUrl) {
-  const res = await fetch(shareUrl, {
-    headers: {
-      "User-Agent":
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/79.0.3945.88 Safari/537.36",
-    },
-  });
+  let res;
+  try {
+    res = await fetch(shareUrl, {
+      headers: {
+        "User-Agent":
+          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/79.0.3945.88 Safari/537.36",
+      },
+      signal: AbortSignal.timeout(10000),
+    });
+  } catch (error) {
+    const isTimeout = error?.name === "TimeoutError";
+    return {
+      code: isTimeout ? 504 : 502,
+      msg: isTimeout ? "美拍请求超时，请稍后重试" : "美拍网络请求失败，请稍后重试",
+    };
+  }
   const html = await res.text();
 
   const extracted = extractFromHtml(html);
 
   if (!extracted.videoBs64) {
+    if (html.includes("请打开美拍APP查看")) {
+      return {
+        code: 400,
+        msg: "该美拍视频仅支持在美拍 App 内查看，网页端未提供视频流地址",
+      };
+    }
     return { code: 404, msg: "无法解析美拍视频参数" };
   }
 
