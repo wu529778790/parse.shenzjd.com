@@ -126,7 +126,19 @@ async function unifiedParser(input, options = {}) {
                 `[verify] 平台 ${platform} 直链失效 (HTTP ${v.status}) host=${vHost}，已置空 URL`
               );
               result.data[urlKey] = undefined;
-              result.msg = result.msg || "解析成功";
+              // 若置空后已无任何可播放/可下载媒体（非图集、非多P），不要当作 200 成功
+              // 返回并写入 24h 共享缓存（2026-12 线上抖音/快手直链 404 后仍命中坏缓存）。
+              const hasFallbackMedia =
+                (Array.isArray(result.data.images) &&
+                  result.data.images.length > 0) ||
+                (Array.isArray(result.data.videos) &&
+                  result.data.videos.length > 0);
+              if (!hasFallbackMedia) {
+                result.code = 201;
+                result.msg = "视频直链已失效（可能受平台限制或内容不可用），请稍后重试";
+              } else {
+                result.msg = result.msg || "解析成功";
+              }
             }
           } catch (e) {
             logger.warn(`[verify] 平台 ${platform} 直链验证异常: ${e.message}`);
