@@ -24,7 +24,9 @@ let anonCookieCache = "";
 // B站按请求出口 IP 分配 CDN 节点：海外出口（如本服务器在新加坡）拿到 akamaized.net
 // 海外节点，大陆用户浏览器无法播放。直链签名（upsig/uparams）不绑定 host，
 // 把海外 host 归一化为国内镜像节点（bilivideo.com）即可在大陆正常播放。
-const BILI_CN_HOST = "upos-sz-mirrorbd.bilivideo.com";
+// 2026-12-20 线上实证：原 mirrorbd（百度云 BOS）对大量视频回 404 NoSuchKey，
+// 实测 mirrorhw（华为云）与 mirror08c 稳定 200 OK。
+const BILI_CN_HOST = "upos-sz-mirrorhw.bilivideo.com";
 
 // 本地生成稳定 buvid3 兜底：B站对「无 Cookie 裸请求」风控最严，而匿名 Cookie
 // 只有在请求成功后才会从响应头捕获——被 -412 拦截的 IP 永远等不到下发（死循环）。
@@ -46,8 +48,35 @@ function proxyBiliImage(url) {
   return `/api/image?url=${encodeURIComponent(url)}`;
 }
 
-function normalizeCdnHost(url) {
+function isDomesticBiliCdnHost(hostname) {
+  const host = String(hostname || "").toLowerCase();
+  if (!host) return false;
+  if (host === "upos-sz-mirrorbd.bilivideo.com") return false;
+  return (
+    host === "bilivideo.com" ||
+    host.endsWith(".bilivideo.com") ||
+    host === "bilivideo.cn" ||
+    host.endsWith(".bilivideo.cn")
+  );
+}
+
+function normalizeCdnHost(url, backupUrls = []) {
   try {
+    // 优先采用 B 站官方 backup_url 里自带的国内非 mirrorbd 镜像节点
+    if (Array.isArray(backupUrls)) {
+      for (const candidate of backupUrls) {
+        if (typeof candidate !== "string" || !candidate.startsWith("http")) {
+          continue;
+        }
+        try {
+          if (isDomesticBiliCdnHost(new URL(candidate).hostname)) {
+            return candidate;
+          }
+        } catch {
+          /* ignore invalid backup url */
+        }
+      }
+    }
     const parsed = new URL(url);
     if (parsed.hostname.endsWith(".akamaized.net")) {
       parsed.hostname = BILI_CN_HOST;
@@ -134,6 +163,55 @@ function parseBudgetMs() {
 
 /** 单次尝试的默认硬超时（与中继客户端 20s 对齐） */
 const DEFAULT_ATTEMPT_TIMEOUT_MS = 20000;
+
+/**
+ * 本机直连 B站 API 的单次硬超时（2026-12-20 线上实证）：
+ * 广州中继回传未压缩大 JSON 到新加坡仅 ~10 KB/s，1.35MB 的 /x/web-interface/view
+ * 稳定触发 20s 超时（9 天 39 次 25s 预算失败）；而新加坡本机带 spi buvid3/buvid4 + WBI
+ * 直连同一批大 BV 号 100% HTTP 200，耗时仅 170–338ms。改为直连优先，8s 内无响应或
+ * 遇到风控码/HTML 拦截页再回退中继出口。
+ */
+const DIRECT_API_TIMEOUT_MS = 8000;
+
+/** 是否配置了与直连不同的备用出口（中继或代理） */
+function hasAlternateBiliEgress() {
+  return Boolean(
+    (process.env.BILIBILI_RELAY_URL || "").trim() ||
+      (process.env.BILIBILI_PROXY || "").trim()
+  );
+}
+
+function isEgressFallbackJson(json) {
+  return Boolean(json && (json.html || RISK_CODES.has(json.code)));
+}
+
+/**
+ * B站读接口（view / season 等）直连优先请求：先本机直连（biliDirect），
+ * 若配置了中继/代理且直连命中风控码、HTML 拦截页或网络级失败（仍有剩余预算），
+ * 自动回退中继出口，兼顾 200ms 极速与国内出口抗风控兜底。
+ */
+async function requestBiliApi(url, headers, retries = 2, opts = {}) {
+  const { deadline, timeout = DEFAULT_ATTEMPT_TIMEOUT_MS } = opts;
+  const directTimeout = Math.min(DIRECT_API_TIMEOUT_MS, timeout);
+  // 直连探测不做风控码重试（retries=0）：出口风控重打同 IP 无意义，直接切中继更快
+  const direct = await bilibiliRequest(url, headers, 0, {
+    biliDirect: true,
+    timeout: directTimeout,
+    deadline,
+  });
+  if (!hasAlternateBiliEgress()) return direct;
+  const remain = deadline ? deadline - Date.now() : Infinity;
+  if (remain <= 500) return direct;
+  if (direct && !isEgressFallbackJson(direct)) return direct;
+
+  logger.warn(
+    `bilibili 直连失败(${direct ? `code=${direct.code}${direct.html ? "/html" : ""}` : "network"})，回退中继出口: ${url.slice(0, 80)}`
+  );
+  return bilibiliRequest(url, headers, retries, {
+    timeout,
+    deadline,
+  });
+}
 
 // 带重试的 B 站 API 请求：网络错误、风控码、或 HTML 拦截页时重试（最多 2 次，
 // 间隔递增），规避海外出口被 B 站临时风控导致的偶发「解析失败」。
@@ -331,7 +409,7 @@ async function bangumiPlayurlOnlyFallback(epId, headers, deadline) {
           .toISOString()
           .substr(11, 8),
         accept: playData.accept_description,
-        video_url: normalizeCdnHost(durl.url),
+        video_url: normalizeCdnHost(durl.url, durl.backup_url),
       },
     ],
     user: { name: "", user_img: "" },
@@ -361,7 +439,7 @@ async function getBilibiliBangumiInfo(kind, id, deadline) {
     // season 接口单次 10s 硬超时：3 次尝试最坏 ~31s（原先依赖中继兜底 20s
     // × 3 + 退避 ≈ 61s，2026-11-05 线上 ep3854822 挂起时用户干等一分钟）。
     // 接口响应本身是剧集列表 JSON，正常远小于 10s。
-    const season = await bilibiliRequest(
+    const season = await requestBiliApi(
       `https://api.bilibili.com/pgc/view/web/season?${seasonQuery}`,
       headers,
       2,
@@ -527,6 +605,7 @@ async function getBilibiliVideoInfo(url) {
       const redirectUrl = new URL(response.url);
       bvid = redirectUrl.pathname;
     } else if (
+      parsedUrl.hostname === "bilibili.com" ||
       parsedUrl.hostname === "www.bilibili.com" ||
       parsedUrl.hostname === "m.bilibili.com"
     ) {
@@ -563,8 +642,8 @@ async function getBilibiliVideoInfo(url) {
     // 拿不到签名密钥时降级为裸请求（保持旧行为，靠重试兜底）。
     const signedViewQuery = await signWbiParams({ bvid });
 
-    // 获取视频信息
-    const videoInfo = await bilibiliRequest(
+    // 获取视频信息：直连优先（200ms），命中风控/网络故障自动回退中继
+    const videoInfo = await requestBiliApi(
       `https://api.bilibili.com/x/web-interface/view?${signedViewQuery ?? `bvid=${bvid}`}`,
       headers,
       2,
@@ -604,8 +683,9 @@ async function getBilibiliVideoInfo(url) {
       );
       
       if (playUrl && playUrl.data?.durl?.[0]?.url) {
-        // 直链 host 归一化：海外 akamaized 节点 → 国内 bilivideo.com 节点（签名不绑定 host）
-        const video_url = normalizeCdnHost(playUrl.data.durl[0].url);
+        // 直链 host 归一化：优先选国内 backup_url，否则海外 akamaized 节点 → 国内 bilivideo.com 节点
+        const durl0 = playUrl.data.durl[0];
+        const video_url = normalizeCdnHost(durl0.url, durl0.backup_url);
         return {
           title: page.part,
           duration: page.duration,

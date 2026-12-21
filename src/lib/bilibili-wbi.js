@@ -128,31 +128,47 @@ async function saveKeysToDb(keys) {
 
 // ---------- 密钥获取 ----------
 
-/** 请求 nav 接口拉取最新密钥，失败返回 null */
+/** 请求 nav 接口拉取最新密钥：优先本机直连（~100ms），失败回退中继 */
 async function fetchKeysFromNav() {
-  try {
-    const response = await biliFetch("https://api.bilibili.com/x/web-interface/nav", {
-      headers: {
-        "User-Agent": BILIBILI_USER_AGENT,
-        Referer: "https://www.bilibili.com/",
-        Origin: "https://www.bilibili.com",
-        Accept: "application/json, text/plain, */*",
-      },
-      // nav 风控较宽松，超时兜底 3s，避免拖慢解析主流程
-      signal: AbortSignal.timeout(3000),
-    });
-    const json = await response.json();
-    const img = json?.data?.wbi_img;
-    if (!img?.img_url || !img?.sub_url) return null;
-    // 文件名即密钥：https://i0.hdslb.com/bfs/wbi/<img_key>.png
-    const imgKey = img.img_url.split("/").pop().replace(/\.[a-zA-Z]+$/, "");
-    const subKey = img.sub_url.split("/").pop().replace(/\.[a-zA-Z]+$/, "");
-    if (!imgKey || !subKey) return null;
-    return { imgKey, subKey, fetchedAt: Date.now() };
-  } catch (e) {
-    logger.warn(`[bilibili-wbi] nav 接口获取密钥失败: ${e.message}`);
-    return null;
+  const navUrl = "https://api.bilibili.com/x/web-interface/nav";
+  const reqInit = () => ({
+    headers: {
+      "User-Agent": BILIBILI_USER_AGENT,
+      Referer: "https://www.bilibili.com/",
+      Origin: "https://www.bilibili.com",
+      Accept: "application/json, text/plain, */*",
+    },
+    // nav 风控较宽松，超时兜底 3s，避免拖慢解析主流程
+    signal: AbortSignal.timeout(3000),
+  });
+
+  const hasRelay = Boolean(
+    (process.env.BILIBILI_RELAY_URL || "").trim() ||
+      (process.env.BILIBILI_PROXY || "").trim()
+  );
+  const attempts = hasRelay ? [{ biliDirect: true }, {}] : [{ biliDirect: true }];
+
+  for (let i = 0; i < attempts.length; i++) {
+    try {
+      const response = await biliFetch(navUrl, {
+        ...reqInit(),
+        ...attempts[i],
+      });
+      const json = await response.json();
+      const img = json?.data?.wbi_img;
+      if (!img?.img_url || !img?.sub_url) continue;
+      // 文件名即密钥：https://i0.hdslb.com/bfs/wbi/<img_key>.png
+      const imgKey = img.img_url.split("/").pop().replace(/\.[a-zA-Z]+$/, "");
+      const subKey = img.sub_url.split("/").pop().replace(/\.[a-zA-Z]+$/, "");
+      if (!imgKey || !subKey) continue;
+      return { imgKey, subKey, fetchedAt: Date.now() };
+    } catch (e) {
+      if (i === attempts.length - 1) {
+        logger.warn(`[bilibili-wbi] nav 接口获取密钥失败: ${e.message}`);
+      }
+    }
   }
+  return null;
 }
 
 /**

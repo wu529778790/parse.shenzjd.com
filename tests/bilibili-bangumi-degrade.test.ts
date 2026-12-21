@@ -83,7 +83,7 @@ describe("bilibili 番剧 season 降级", () => {
     expect(result.title).toBe("哔哩哔哩番剧 ep3854822");
     // timelength 123456ms → 123s
     expect(result.data[0].duration).toBe(123);
-    expect(result.data[0].video_url).toContain("upos-sz-mirrorbd.bilivideo.com");
+    expect(result.data[0].video_url).toContain("upos-sz-mirrorhw.bilivideo.com");
     // 降级没有剧集元信息：作者留空（normalizeResult 会转成 undefined）
     expect(result.user.name).toBe("");
   });
@@ -228,6 +228,6 @@ describe("bilibili 番剧 season 降级", () => {
     expect(result.code).toBe(1);
     expect(result.title).toBe("某番剧 第1集 开场");
     expect(result.user.name).toBe("制作组");
-    expect(result.data[0].video_url).toContain("upos-sz-mirrorbd.bilivideo.com");
+    expect(result.data[0].video_url).toContain("upos-sz-mirrorhw.bilivideo.com");
   });
 });
