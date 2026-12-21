@@ -84,7 +84,15 @@ export async function GET(request) {
 
   let target;
   try {
-    target = new URL(decodeURIComponent(encoded));
+    // searchParams.get("url") 已由 URLSearchParams 自动解码一次；
+    // 不可再无条件 decodeURIComponent，否则会把抖音/小红书/B站签名里的
+    // %2B / %3D 解成 + / = 导致 CDN 验签 403（2026-12 线上 /api/image 30 次 502 根因）。
+    // 仅当原串无法直接解析为 URL 时，才兜底兼容双重编码输入。
+    try {
+      target = new URL(encoded);
+    } catch {
+      target = new URL(decodeURIComponent(encoded));
+    }
   } catch {
     return new Response("Invalid url", { status: 400 });
   }
@@ -127,6 +135,9 @@ export async function GET(request) {
         signal: AbortSignal.timeout(15000),
       });
     } catch (e) {
+      logger.warn(
+        `image-proxy fetch 失败: host=${current.hostname} err=${e?.message || e}`
+      );
       return new Response(`Upstream fetch failed: ${e.message}`, {
         status: 502,
       });
@@ -172,6 +183,9 @@ export async function GET(request) {
 
   if (!upstream.ok) {
     await upstream.body?.cancel?.().catch?.(() => {});
+    logger.warn(
+      `image-proxy upstream error: ${upstream.status} host=${current.hostname}`
+    );
     return new Response(`Upstream error: ${upstream.status}`, {
       status: 502,
     });

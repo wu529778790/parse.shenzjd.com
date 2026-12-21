@@ -87,7 +87,13 @@ export async function GET(request) {
 
   let target;
   try {
-    target = new URL(decodeURIComponent(encoded));
+    // searchParams.get("url") 已解码一次；避免再无条件 decodeURIComponent 破坏
+    // 签名参数中的 %2B / %3D（B站 upsig、抖音/小红书签名等），仅解析失败时兜底双编码。
+    try {
+      target = new URL(encoded);
+    } catch {
+      target = new URL(decodeURIComponent(encoded));
+    }
   } catch {
     return new Response("Invalid url", { status: 400 });
   }
@@ -205,6 +211,16 @@ export async function GET(request) {
         logger.warn(`video-proxy 客户端中断: host=${target.hostname}`);
         return new Response("Client aborted", { status: 499 });
       }
+      // 域名不存在（DNS ENOTFOUND）：重试无意义（扫描器常发 redis/db/mysql 等无效主机名），
+      // 立即失败，避免白白退避重试 2 次占用连接与刷日志。
+      const causeCode = e?.cause?.code || "";
+      if (causeCode === "ENOTFOUND" || String(e?.cause?.message || "").includes("ENOTFOUND")) {
+        const detail = describeFetchError(e);
+        logger.warn(`video-proxy 目标域名无法解析: host=${target.hostname} ${detail}`);
+        return new Response(`Upstream fetch failed: ${detail}`, {
+          status: 502,
+        });
+      }
       // 首字节超时（上游完全没响应头）
       if (upstreamController.signal.reason === FIRST_BYTE_TIMEOUT) {
         logger.warn(`video-proxy 上游首字节超时: host=${target.hostname}`);
@@ -244,6 +260,12 @@ export async function GET(request) {
     !request.signal.aborted
   ) {
     upstream?.body?.cancel?.().catch?.(() => {});
+    // 直连若触发首字节超时，upstreamController 已处于 aborted 状态；
+    // 回退中继前必须重建 AbortController 并重新 arm 定时器，否则中继请求会立刻被中止。
+    if (upstreamController.signal.aborted) {
+      upstreamController = new AbortController();
+      armFirstByteTimer();
+    }
     try {
       const viaRelay = await biliStreamFetch(target.href, {
         headers,
@@ -259,6 +281,8 @@ export async function GET(request) {
       logger.warn(
         `video-proxy B站中继流式回退失败: host=${target.hostname} err=${e.message}`
       );
+    } finally {
+      clearTimeout(timer);
     }
   }
 
@@ -306,12 +330,16 @@ export async function GET(request) {
     });
   }
 
-  // 空闲超时：传输中只要数据还在流动就放行，持续 30s 无新数据才中止
+  // 空闲超时：传输中只要数据还在流动就放行，持续 30s 无新数据才中止。
+  // 使用 AbortError 命名的 DOMException（Next pipeToNodeResponse 只对 AbortError 静默），
+  // 并打一行 warn 留痕，避免在日志里刷出多行 "Error: failed to pipe response" 全栈。
   const armIdleTimer = () => {
-    timer = setTimeout(
-      () => upstreamController.abort(new Error("upstream idle timeout")),
-      FIRST_BYTE_TIMEOUT_MS
-    );
+    timer = setTimeout(() => {
+      logger.warn(`video-proxy 上游流空闲超时: host=${target.hostname}`);
+      upstreamController.abort(
+        new DOMException("upstream idle timeout", "AbortError")
+      );
+    }, FIRST_BYTE_TIMEOUT_MS);
   };
   armIdleTimer();
   // 抖音视频 CDN 需修复 ftyp 头混淆（仅第一个 chunk 可能含文件头）

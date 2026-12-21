@@ -112,4 +112,24 @@ describe("video-proxy：目标地址加固（防 SSRF）", () => {
       vi.useRealTimers();
     }
   });
+
+  it("保留签名查询串中的 %2B / %3D，不做二次 decodeURIComponent 破坏签名", async () => {
+    const signed =
+      "https://upos-sz-mirrorhw.bilivideo.com/v.mp4?upsig=abc%2Bdef%3D&e=ig8e%2Fxyz%3D";
+    const res = await GET(makeReq(signed));
+    expect(res.status).toBe(200);
+    expect(fetchMock.mock.calls[0][0]).toBe(signed);
+  });
+
+  it("DNS ENOTFOUND 不重试，直接 502 返回", async () => {
+    const enotfound = new TypeError("fetch failed");
+    enotfound.cause = Object.assign(new Error("getaddrinfo ENOTFOUND redis"), {
+      code: "ENOTFOUND",
+    });
+    fetchMock.mockRejectedValue(enotfound);
+
+    const res = await GET(makeReq("http://redis:6379/v.mp4"));
+    expect(res.status).toBe(502);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
 });

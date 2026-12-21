@@ -161,4 +161,12 @@ describe("image 代理：目标地址加固（防 SSRF）", () => {
     const res = await GET(makeReq("https://cdn.example.com/miss.jpg"));
     expect(res.status).toBe(502);
   });
+
+  it("保留签名查询串中的 %2B / %3D，不做二次 decodeURIComponent 破坏签名", async () => {
+    const signed =
+      "https://p11-sign.douyinpic.com/a.webp?x-expires=1798966800&x-signature=rTHlM71zBSvV%2BB6MxEThR0n77O8%3D";
+    const res = await GET(makeReq(signed));
+    expect(res.status).toBe(200);
+    expect(fetchMock.mock.calls[0][0]).toBe(signed);
+  });
 });
