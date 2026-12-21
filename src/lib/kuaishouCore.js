@@ -26,13 +26,33 @@ async function initDOMParser() {
 
 /**
  * 从任意快手链接里抠出 photoId。
- * 覆盖短链展开后的 /short-video/<id>、移动分享页 /fw/photo/<id>、
- * 以及历史形态 /photo/<id>（注意 /photo/ 不能误匹配 /fw/photo/ 之外的东西）。
+ * 覆盖短链展开后的 /short-video/<id>、长视频 /fw/long-video/<id>、
+ * 移动分享页 /fw/photo/<id>、以及历史形态 /photo/<id>。
  */
 export function extractKuaishouPhotoId(url) {
   if (!url || typeof url !== "string") return "";
-  const match = url.match(/(?:short-video|fw\/photo|photo)\/([^?/#]+)/);
+  const match = url.match(
+    /(?:short-video|long-video|fw\/photo|photo)\/([^?/#\s]+)/
+  );
   return match ? match[1] : "";
+}
+
+/**
+ * 清洗快手分享链接尾部误粘的编码文案（如 `https://v.kuaishou.com/n9V90lfx%20GPT%206...`）。
+ * 快手短链 token 仅含字母数字/下划线/短横线，遇到 `%20` 或非 ASCII 编码直接截断。
+ */
+function cleanKuaishouShareUrl(url) {
+  if (!url || typeof url !== "string") return "";
+  const trimmed = url.trim();
+  const shortMatch = trimmed.match(
+    /^(https?:\/\/(?:v\.kuaishou\.com\/[A-Za-z0-9_-]+))(?:%20|\s|%[89a-fA-F][0-9a-fA-F]).*$/i
+  );
+  if (shortMatch) return shortMatch[1];
+  const fMatch = trimmed.match(
+    /^(https?:\/\/www\.kuaishou\.com\/f\/[A-Za-z0-9_-]+)(?:%20|\s|%[89a-fA-F][0-9a-fA-F]).*$/i
+  );
+  if (fMatch) return fMatch[1];
+  return trimmed;
 }
 
 export function formatResponse(code = 200, msg = "解析成功", data = []) {
@@ -78,8 +98,18 @@ class KuaishouParser {
    * 注意候选必须逐一「请求 + 解析」，不能像旧实现那样「只请求第一个、
    * 解析失败就算了」——反爬页能返回 200 但内容里没有数据。
    */
-  async parse(url) {
+  async parse(rawUrl) {
     try {
+      const url = cleanKuaishouShareUrl(rawUrl);
+      // 用户主页（/profile/<id>）没有单个视频，直接友好提示而不干等 10s 超时
+      if (/kuaishou\.com\/profile\/[^/?#]+/i.test(url)) {
+        return {
+          code: 400,
+          msg: "该链接是快手用户主页，不是单个视频：请打开具体视频，点「分享」复制链接后再解析",
+          data: [],
+          platform: "kuaishou",
+        };
+      }
       // photoId 已在原始 URL 里（/short-video/、/fw/photo/、/photo/ 直链形态）时
       // 跳过重定向探测：www.kuaishou.com 对数据中心出口反爬，重定向请求常吃满
       // 10s 超时，是线上直链解析 11–18s 的根因（2026-11-14 日志实证）。
@@ -100,8 +130,11 @@ class KuaishouParser {
   }
 
   /**
-   * 计算请求候选列表：photoId 能抠出来就请求移动分享页（唯一稳定可解析的形态），
-   * 抠不出来（如 profile 主页链接）才退回重定向后的原地址。
+   * 计算请求候选列表：photoId 能抠出来就优先请求移动分享页 m.gifshow.com
+   * （唯一稳定可解析且中继支持 1KB 代提取的形态）。
+   * 2026-12 线上实证：v.kuaishou.com 短链现 302 跳转到 *.m.chenzhongtech.com，
+   * 旧逻辑把它排在首位导致每次命中中继 400 bad target 并全局熔断 10 分钟。
+   * 现在忽略 chenzhongtech 落地域的 direct 优先权，统一归一化到 m.gifshow.com。
    */
   parseUrl(originalUrl, redirectedUrl) {
     const photoId =
@@ -112,8 +145,13 @@ class KuaishouParser {
     }
 
     const viaMobile = `${MOBILE_SHARE_BASE}${photoId}`;
-    // 重定向本身已经落在移动分享页（v.kuaishou.com 短链的常见形态）时优先原样用
-    const direct = /\/fw\/photo\//.test(redirectedUrl) ? redirectedUrl : "";
+    // 只有非 chenzhongtech 的移动分享页才直接沿用原落地 URL；chenzhongtech
+    // 不在中继白名单内，统一走 m.gifshow.com 代提取（160KB → 1KB）
+    const direct =
+      /\/fw\/photo\//.test(redirectedUrl) &&
+      !/chenzhongtech\.com/i.test(redirectedUrl)
+        ? redirectedUrl
+        : "";
     const candidates = [direct || viaMobile, viaMobile, redirectedUrl].filter(
       Boolean
     );
@@ -122,12 +160,64 @@ class KuaishouParser {
 
   async getRedirectedUrl(url) {
     try {
-      const response = await kuaishouFetch(url, {
-        redirect: "follow",
+      // v.kuaishou.com 短链 302 第一跳 Location 里已含 photoId（*.chenzhongtech.com/fw/...）。
+      // 若走中继直通（无 extract），中继会下载 160KB 落地页正文再以 ~10KB/s 传回新加坡导致超时；
+      // 先直连 manual 只读 302 响应头（几百字节、~100ms），拿到 photoId 后直接交由 m.gifshow.com
+      // 走中继 1KB 代提取。直连失败或非 302 再退回 kuaishouFetch 兜底。
+      if (/^https?:\/\/v\.kuaishou\.com\//i.test(url)) {
+        try {
+          const quick = await fetch(url, {
+            redirect: "manual",
+            headers: this.headers,
+            signal: AbortSignal.timeout(4000),
+          });
+          const loc = quick.headers?.get?.("location");
+          if (loc) {
+            const nextUrl = new URL(loc, url).toString();
+            if (extractKuaishouPhotoId(nextUrl)) {
+              return nextUrl;
+            }
+          } else if (quick.url && quick.url !== url) {
+            return quick.url;
+          }
+        } catch {
+          /* 直连短链失败则退回 kuaishouFetch 兜底 */
+        }
+      }
+
+      // 先尝试单跳 manual（若已由上游/中继处理）
+      const probe = await kuaishouFetch(url, {
+        redirect: "manual",
         headers: this.headers,
         signal: AbortSignal.timeout(10000),
       });
-      return response.url || url;
+      const location = probe.headers?.get?.("location");
+      if (location) {
+        const nextUrl = new URL(location, url).toString();
+        if (extractKuaishouPhotoId(nextUrl)) {
+          return nextUrl;
+        }
+        // 还有下一跳：继续 follow 拿到最终地址
+        const followed = await kuaishouFetch(nextUrl, {
+          redirect: "follow",
+          headers: this.headers,
+          signal: AbortSignal.timeout(10000),
+        });
+        return followed.url || nextUrl;
+      }
+      if (probe.url && probe.url !== url) {
+        return probe.url;
+      }
+      // 某些 mock/环境只支持 follow 才给最终 url，兜底再确认一次
+      if (probe.status >= 300 && probe.status < 400) {
+        const followed = await kuaishouFetch(url, {
+          redirect: "follow",
+          headers: this.headers,
+          signal: AbortSignal.timeout(10000),
+        });
+        return followed.url || url;
+      }
+      return probe.url || url;
     } catch {
       return url;
     }

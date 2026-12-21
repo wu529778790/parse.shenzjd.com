@@ -65,6 +65,24 @@ function relayToken() {
 }
 
 /**
+ * 快手短链 302 跳转后的第三方落地域（*.chenzhongtech.com）不在广州中继
+ * 白名单内（中继只放行 m.gifshow.com / v.kuaishou.com / www.kuaishou.com）。
+ * 2026-12 线上 20 次 `400: bad target` 全是它触发并连坐熔断 10 分钟，
+ * 导致原本可走 1KB 代提取的 m.gifshow.com 被迫回退新加坡慢直连。
+ * 这类已知非白名单域名直接走原生 fetch，绝不发给中继。
+ */
+function isKnownNonRelayTarget(url) {
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    return (
+      host === "chenzhongtech.com" || host.endsWith(".chenzhongtech.com")
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
  * 快手专用 fetch：配置了国内中继就走中继，否则直连。
  * @param {string} url
  * @param {object} [init] 同 fetch init（headers / redirect / signal）
@@ -77,7 +95,9 @@ function relayToken() {
  */
 export async function kuaishouFetch(url, init = {}, opts = {}) {
   const relayUrl =
-    Date.now() < relayDisabledUntil ? "" : kuaishouRelayEndpoint();
+    Date.now() < relayDisabledUntil || isKnownNonRelayTarget(url)
+      ? ""
+      : kuaishouRelayEndpoint();
   if (!relayUrl) return fetch(url, init);
   if (!relayLogged) {
     relayLogged = true;
@@ -103,8 +123,14 @@ export async function kuaishouFetch(url, init = {}, opts = {}) {
     // 调用方已取消/超时：不再补一次直连（否则用户要多等一轮）
     if (init.signal?.aborted || !isRelayRejection(error)) throw error;
     relayDisabledUntil = Date.now() + RELAY_CONFIG_REJECT_COOLDOWN_MS;
+    let host = "";
+    try {
+      host = new URL(url).hostname;
+    } catch {
+      /* ignore */
+    }
     logger.warn(
-      `[kuaishou-relay] 中继拒绝（${error.message.slice(0, 80)}），10 分钟内改直连`
+      `[kuaishou-relay] 中继拒绝（${error.message.slice(0, 80)}${host ? ` host=${host}` : ""}），10 分钟内改直连`
     );
     return fetch(url, init);
   }

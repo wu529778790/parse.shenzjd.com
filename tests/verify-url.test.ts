@@ -103,6 +103,9 @@ describe("refererForDirectUrl", () => {
     ["https://upos-sz-mirrorbd.bilivideo.com/v.mp4", "https://www.bilibili.com/"],
     ["https://upos-hz-mirrorakam.akamaized.net/v.mp4", "https://www.bilibili.com/"],
     ["https://i0.hdslb.com/img.png", "https://www.bilibili.com/"],
+    ["https://tymov2.a.kwimgs.com/v.mp4", "https://m.gifshow.com/"],
+    ["https://txmov2.a.kwimgs.com/v.mp4", "https://m.gifshow.com/"],
+    ["https://v.kwaicdn.com/v.mp4", "https://m.gifshow.com/"],
   ])("%s → %s", (url, expected) => {
     expect(refererForDirectUrl(url)).toBe(expected);
   });

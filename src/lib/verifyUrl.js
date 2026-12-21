@@ -30,6 +30,9 @@ const REFERER_BY_CDN_HOST = [
   { suffix: "bilivideo.com", referer: "https://www.bilibili.com/" },
   { suffix: "akamaized.net", referer: "https://www.bilibili.com/" },
   { suffix: "hdslb.com", referer: "https://www.bilibili.com/" },
+  { suffix: "kwimgs.com", referer: "https://m.gifshow.com/" },
+  { suffix: "kwaicdn.com", referer: "https://m.gifshow.com/" },
+  { suffix: "yximgs.com", referer: "https://m.gifshow.com/" },
 ];
 
 /** 取直链所属 CDN 的防盗链 Referer；无匹配返回空串（不发该头） */

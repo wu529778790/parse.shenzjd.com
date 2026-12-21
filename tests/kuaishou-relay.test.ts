@@ -9,10 +9,11 @@
  * - 短链展开依赖中继回传的 x-relay-final-url（主服务看到的只是中继地址）；
  * - 没配中继 / 指向旧 SCF 信封中继时，退回原生 fetch（行为不变）。
  */
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import http from "node:http";
 import { parseKuaishou } from "@/lib/kuaishouCore";
 import {
+  kuaishouFetch,
   kuaishouRelayEndpoint,
   resetKuaishouRelayState,
 } from "@/lib/kuaishou-fetch";
@@ -209,5 +210,75 @@ describe("快手经中继解析", () => {
       await new Promise((resolve) => target.close(resolve));
       resetKuaishouRelayState();
     }
+  });
+
+  it("v.kuaishou.com 302 跳转到 *.chenzhongtech.com/fw/long-video/<id>：提取 photoId 归一化到 m.gifshow.com，不向中继发 chenzhongtech", async () => {
+    process.env.KUAISHOU_RELAY_URL = baseUrl;
+    process.env.KUAISHOU_RELAY_TOKEN = "ks-token";
+    handler = relayHandler;
+
+    const realFetch = global.fetch;
+    const fetchMock = vi.spyOn(global, "fetch").mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url === "https://v.kuaishou.com/Jkq6v6pF") {
+        return new Response(null, {
+          status: 302,
+          headers: {
+            location:
+              "https://kphm5nf3.m.chenzhongtech.com/fw/long-video/3xs4rbniihe62bu?photoId=3xs4rbniihe62bu",
+          },
+        });
+      }
+      if (url === "https://v.m.chenzhongtech.com/fw/photo/abc123") {
+        return new Response(GIFSHOW_PAGE, { status: 200 });
+      }
+      return realFetch(input, init);
+    });
+
+    try {
+      // 1) 短链 302 落到 *.m.chenzhongtech.com/fw/long-video/<id>：提取 photoId 后归一化到 m.gifshow.com 走中继代提取
+      const result = await parseKuaishou("https://v.kuaishou.com/Jkq6v6pF");
+      expect(result.code).toBe(200);
+      expect(result.data.photoUrl).toBe("https://v.kwaicdn.com/x.mp4");
+      // 中继只收到 m.gifshow.com 的 1KB 代提取请求，绝不收到 v.kuaishou.com 或 chenzhongtech
+      expect(seen.length).toBe(1);
+      const q = new URL(seen[0].url, "http://relay").searchParams;
+      expect(q.get("target")).toBe(
+        "https://m.gifshow.com/fw/photo/3xs4rbniihe62bu"
+      );
+      expect(q.get("extract")).toBe("kuaishou-min-html");
+
+      // 2) 直接把 chenzhongtech.com 传给 kuaishouFetch 也不应打中继（避免 400 bad target 熔断）
+      seen = [];
+      const directResp = await kuaishouFetch(
+        "https://v.m.chenzhongtech.com/fw/photo/abc123"
+      );
+      expect(directResp.status).toBe(200);
+      expect(seen.length).toBe(0);
+    } finally {
+      fetchMock.mockRestore();
+      resetKuaishouRelayState();
+    }
+  });
+
+  it("快手尾随 %20 编码文案自动截断，用户主页立即返回 400 友好提示", async () => {
+    process.env.KUAISHOU_RELAY_URL = baseUrl;
+    process.env.KUAISHOU_RELAY_TOKEN = "ks-token";
+    handler = relayHandler;
+
+    const res1 = await parseKuaishou(
+      "https://www.kuaishou.com/f/X-abc123%20GPT%206%20Astra"
+    );
+    expect(res1.code).toBe(200);
+    const q1 = new URL(seen[0].url, "http://relay").searchParams;
+    expect(q1.get("target")).toBe("https://www.kuaishou.com/f/X-abc123");
+
+    seen = [];
+    const res2 = await parseKuaishou(
+      "https://www.kuaishou.com/profile/3xxaa37yvyuj5jy?source=SEARCH"
+    );
+    expect(res2.code).toBe(400);
+    expect(res2.msg).toContain("用户主页");
+    expect(seen.length).toBe(0);
   });
 });
