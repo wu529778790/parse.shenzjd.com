@@ -10,12 +10,21 @@
  * - 流式转发，不整段缓存到内存，避免大视频占用内存
  * - 透传 Content-Type / Content-Length / Accept-Ranges
  * - 超时策略：首字节 30s 快速失败；传输中不设总时长上限（大视频弱网可能传很久），
- *   仅在持续 30s 无新数据时判定上游挂起并中止；客户端断开时同步中止上游
+ *   仅在持续 30s 无新数据时判定挂起并中止（上游停滞记 warn，客户端背压静默）；
+ *   客户端断开时同步中止上游并撤掉空闲定时器
+ * - 限频：middleware 按来源 IP 限频是主防线，这里再查一次作纵深防御
  * - 目标地址加固：拒绝内网/环回/链路本地等私有地址（本路由无登录态，否则等同公开 SSRF）
  */
 export const runtime = "nodejs";
 
-import { isBlockedIP, getClientIP, logger } from "@/lib/api-utils";
+import {
+  isBlockedIP,
+  getClientIP,
+  logger,
+  checkApiRateLimit,
+  logThrottled,
+  rateLimitKey,
+} from "@/lib/api-utils";
 import { fixDouyinFtyp } from "@/lib/douyin-extract";
 import { isBilibiliVideoUrl } from "@/lib/bilibili-cdn";
 import { biliStreamFetch } from "@/lib/bilibili-fetch";
@@ -77,8 +86,21 @@ export async function GET(request) {
   // 此处对黑名单 IP 保持 403（视频代理只是前端加载资源的通道，不承载解析宣传）。
   const clientIP = getClientIP(request);
   if (isBlockedIP(clientIP)) {
-    logger.warn(`黑名单 IP 被拦截(video-proxy): ip=${clientIP}`);
+    logThrottled(
+      `blocked-ip:${rateLimitKey(clientIP)}`,
+      10 * 60 * 1000,
+      () => `黑名单 IP 被拦截(video-proxy): ip=${clientIP}`
+    );
     return new Response("Forbidden", { status: 403 });
+  }
+
+  // 限频纵深防御（主防线在 middleware，两层各自独立计数、阈值相同）
+  const limited = checkApiRateLimit("video-proxy", clientIP);
+  if (!limited.ok) {
+    return new Response("Too Many Requests", {
+      status: 429,
+      headers: { "Retry-After": String(limited.retryAfter) },
+    });
   }
 
   const { searchParams } = new URL(request.url);
@@ -134,6 +156,11 @@ export async function GET(request) {
 
   const FIRST_BYTE_TIMEOUT_MS = 30000;
   const FIRST_BYTE_TIMEOUT = new Error("first-byte timeout");
+  // 传输阶段的空闲超时，与首字节超时是两件事（此前共用同一个常量）：
+  // 持续这么久没有新分片进入 bodyGuard 才中止上游，见下方「空闲超时」说明
+  const IDLE_TIMEOUT_MS =
+    Number.parseInt(process.env.VIDEO_PROXY_IDLE_TIMEOUT_MS || "", 10) ||
+    30000;
 
   // upstreamController 改为可重新赋值：重试时整组替换。
   // 每次 fetch 前 arm 一个新的首字节超时定时器到当前 controller。
@@ -148,7 +175,13 @@ export async function GET(request) {
   // 播放器 seek/关页面的高频断流曾以此刷屏（2026-11 日志：5 天 80 次）。
   request.signal.addEventListener(
     "abort",
-    () => upstreamController.abort(new DOMException("client aborted", "AbortError")),
+    () => {
+      // 同时撤掉空闲定时器：传输被取消后 transform / flush 都不会再被调用，
+      // 定时器却会在 30 秒后照常触发，打出一条与事实不符的「上游流空闲超时」
+      //（2026-12 线上 5 天 118 条基本都滞后于真实断开 30 秒，属这种误报）
+      clearTimeout(timer);
+      upstreamController.abort(new DOMException("client aborted", "AbortError"));
+    },
     { once: true }
   );
 
@@ -330,16 +363,29 @@ export async function GET(request) {
     });
   }
 
-  // 空闲超时：传输中只要数据还在流动就放行，持续 30s 无新数据才中止。
-  // 使用 AbortError 命名的 DOMException（Next pipeToNodeResponse 只对 AbortError 静默），
-  // 并打一行 warn 留痕，避免在日志里刷出多行 "Error: failed to pipe response" 全栈。
-  const armIdleTimer = () => {
-    timer = setTimeout(() => {
+  // 空闲超时：传输阶段持续 IDLE_TIMEOUT_MS 没有新分片进入 bodyGuard 才中止上游。
+  // 「没数据」分两种，处理不同：
+  // - 上游停滞：上一个分片已被下游读走、下游在等下一个，上游却不给 —— 真故障，打 warn；
+  // - 客户端背压：上一个分片还排在队列里没人读（浏览器预读缓冲读满 / 暂停播放）——
+  //   属正常现象（恢复播放后浏览器会用 Range 重新请求），静默释放连接即可。
+  // 两种都用 AbortError 命名的 DOMException（Next pipeToNodeResponse 只对 AbortError
+  // 静默），避免在日志里刷出多行 "Error: failed to pipe response" 全栈。
+  let chunkPendingForClient = false;
+  const abortForIdle = () => {
+    const clientBackpressured = chunkPendingForClient;
+    if (!clientBackpressured) {
       logger.warn(`video-proxy 上游流空闲超时: host=${target.hostname}`);
-      upstreamController.abort(
-        new DOMException("upstream idle timeout", "AbortError")
-      );
-    }, FIRST_BYTE_TIMEOUT_MS);
+    }
+    upstreamController.abort(
+      new DOMException(
+        clientBackpressured ? "client backpressure" : "upstream idle timeout",
+        "AbortError"
+      )
+    );
+  };
+  const armIdleTimer = () => {
+    clearTimeout(timer);
+    timer = setTimeout(abortForIdle, IDLE_TIMEOUT_MS);
   };
   armIdleTimer();
   // 抖音视频 CDN 需修复 ftyp 头混淆（仅第一个 chunk 可能含文件头）
@@ -347,7 +393,6 @@ export async function GET(request) {
   let firstChunk = true;
   const bodyGuard = new TransformStream({
     transform(chunk, controller) {
-      clearTimeout(timer);
       armIdleTimer();
       if (isDouyin && firstChunk) {
         firstChunk = false;
@@ -358,6 +403,32 @@ export async function GET(request) {
     },
     flush() {
       clearTimeout(timer);
+    },
+  });
+
+  // 在 bodyGuard 外再包一层，记录「上一个分片是否还排在队列里没人读」。
+  // TransformStream 的 transform 只在下游拉取时才执行，单看它无法区分
+  // 「上游不给数据」和「下游不来取」（见上方空闲超时说明）。
+  const guardReader = upstream.body.pipeThrough(bodyGuard).getReader();
+  const trackedBody = new ReadableStream({
+    async pull(controller) {
+      // 下游来取了：上一个分片（如果有）已被读走
+      chunkPendingForClient = false;
+      try {
+        const { done, value } = await guardReader.read();
+        if (done) {
+          controller.close();
+          return;
+        }
+        chunkPendingForClient = true;
+        controller.enqueue(value);
+      } catch (err) {
+        controller.error(err);
+      }
+    },
+    cancel(reason) {
+      clearTimeout(timer);
+      return guardReader.cancel(reason).catch(() => {});
     },
   });
 
@@ -390,7 +461,7 @@ export async function GET(request) {
     return new Response(`Upstream error: ${upstream.status}`, { status: 502 });
   }
 
-  return new Response(upstream.body.pipeThrough(bodyGuard), {
+  return new Response(trackedBody, {
     status: upstream.status,
     headers: responseHeaders,
   });
