@@ -1,7 +1,8 @@
 // @ts-nocheck
 /**
  * 接口入口防护（2026-12-26 日志复盘后加的一层）：
- * - api-utils：黑名单 IPv6 按 /64 匹配、限频键归并、多级滑动窗口限频器、日志合并；
+ * - api-utils：黑名单 IPv6 按 /64 匹配、限频键归并、多级滑动窗口限频器、日志合并，
+ *   真实客户端取 x-forwarded-for 的倒数第二跳（客户端自带的第一跳不可信）；
  * - middleware：黑名单蜜罐 / 已关闭的分平台接口 403 / 未知接口 404 / 超频 429。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -59,9 +60,27 @@ describe("api-utils：黑名单与来源归并", () => {
     expect(isBlockedIP("not-an-ip")).toBe(false);
   });
 
-  it("x-forwarded-for 链只看第一段", () => {
+  it("x-forwarded-for 两跳链（线上常态）：客户端在前、代理节点在后", () => {
     expect(isBlockedIP("223.73.221.226, 223.109.1.187")).toBe(true);
+    // 黑名单 IP 出现在最后一跳（代理节点的位置）不代表来源被拉黑
     expect(isBlockedIP("203.0.113.9, 223.73.221.226")).toBe(false);
+  });
+
+  it("客户端自带 x-forwarded-for 时取倒数第二跳（EdgeOne 追加的真实客户端）", () => {
+    // 2026-12-26 线上实测：自带的 XFF 原样穿过 EdgeOne，真实客户端在倒数第二跳
+    expect(rateLimitKey("198.51.100.99, 120.229.89.123, 223.109.1.187")).toBe("120.229.89.123");
+    // 真实来源被拉黑：第一跳伪装成任何地址都没用
+    expect(isBlockedIP("203.0.113.9, 223.73.221.226, 223.109.1.187")).toBe(true);
+    // 真实来源没被拉黑：把自己写成黑名单地址也只按真实地址判
+    expect(isBlockedIP("223.73.221.226, 203.0.113.9, 223.109.1.187")).toBe(false);
+    // 伪造多跳、IPv6、方括号写法同理
+    expect(rateLimitKey("1.2.3.4, 5.6.7.8, 2409:8A55:5150:00A1:1:2:3:4, [223.109.1.187]")).toBe(
+      "2409:8a55:5150:a1::/64"
+    );
+    expect(isBlockedIP("1.2.3.4, 5.6.7.8, 2409:8A55:5150:00A1:1:2:3:4, 223.109.1.187")).toBe(true);
+    // 单跳（本地 / 直连源站 / 单测）照旧取唯一一跳
+    expect(rateLimitKey("203.0.113.42")).toBe("203.0.113.42");
+    expect(rateLimitKey("")).toBe("unknown");
   });
 
   it("rateLimitKey：IPv4 原样，IPv6 归并到 /64", () => {
@@ -153,6 +172,37 @@ describe("api-utils：多级滑动窗口限频器", () => {
     expect(check("parse", "203.0.113.51", t0 + 100).ok).toBe(true);
     expect(check("image", "203.0.113.50", t0 + 100).ok).toBe(true);
     expect(check("health", "203.0.113.50", t0 + 100).ok).toBe(true);
+  });
+
+  it("每个请求换一个伪造的第一跳，仍按真实来源计数", () => {
+    // 2026-12-26 线上实测：客户端自带的 XFF 能原样穿过 EdgeOne。
+    // 按第一跳计数时，每个请求带一个随机头就能拿到一份全新额度
+    const check = createApiRateLimiter();
+    const chain = (fake, client) => `${fake}, ${client}, 223.109.1.187`;
+    for (let i = 0; i < 10; i++) {
+      expect(check("parse", chain(`10.9.${i}.1`, "198.51.100.25")).ok).toBe(true);
+    }
+    expect(check("parse", chain("10.9.99.1", "198.51.100.25")).ok).toBe(false);
+    // 另一个真实来源不受影响
+    expect(check("parse", chain("10.9.0.1", "198.51.100.26")).ok).toBe(true);
+  });
+
+  it("处理函数内的兜底限频同样按真实来源计数", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.stubEnv("VITEST", "false"); // 兜底限频在单测环境默认直接放行
+    vi.resetModules();
+    try {
+      const { rateLimit } = await import("@/lib/api-utils");
+      const chain = (fake, client) => `${fake}, ${client}, 223.109.1.187`;
+      for (let i = 0; i < 60; i++) {
+        expect(rateLimit(chain(`10.7.${i}.1`, "198.51.100.28"))).toBe(true);
+      }
+      expect(rateLimit(chain("10.7.99.1", "198.51.100.28"))).toBe(false);
+      expect(rateLimit(chain("10.7.0.1", "198.51.100.29"))).toBe(true);
+    } finally {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
   });
 
   it("reset 清空计数", () => {
@@ -299,6 +349,22 @@ describe("middleware：/api/* 入口防护", () => {
     expect((await res.json()).code).toBe(429);
     // 其他来源不受影响
     expect(middleware(makeReq(path, xff("192.0.2.45"))).status).not.toBe(429);
+  });
+
+  it("middleware：伪造第一跳绕不过限频与黑名单", async () => {
+    const path = "/api/parse?url=https%3A%2F%2Fv.douyin.com%2Fx%2F";
+    const chain = (fake, client) => `${fake}, ${client}, 223.109.1.187`;
+    // 同一真实来源（倒数第二跳）、每个请求换一个第一跳：第 11 次 429
+    for (let i = 0; i < 10; i++) {
+      expect(middleware(makeReq(path, xff(chain(`10.8.${i}.1`, "192.0.2.47")))).status).not.toBe(429);
+    }
+    const limited = middleware(makeReq(path, xff(chain("10.8.99.1", "192.0.2.47"))));
+    expect(limited.status).toBe(429);
+    expect(Number(limited.headers.get("retry-after"))).toBeGreaterThanOrEqual(1);
+    // 真实来源在黑名单里：第一跳伪装成别的地址也拿蜜罐
+    const honeypot = middleware(makeReq(path, xff(chain("203.0.113.9", "223.73.221.226"))));
+    expect(honeypot.status).toBe(200);
+    expect((await honeypot.json()).data.honeypot).toBe(true);
   });
 
   it("429 响应对允许的来源带 CORS 头", async () => {

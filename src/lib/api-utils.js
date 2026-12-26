@@ -124,8 +124,8 @@ export const rateLimit = (() => {
       return true;
     }
     const now = Date.now();
-    // 取 x-forwarded-for 的第一个 IP（真实客户端 IP）
-    const realIp = ip.split(",")[0].trim();
+    // 真实客户端 IP：不是链里客户端自带的第一个值（见 clientIpFromChain）
+    const realIp = clientIpFromChain(ip) || "unknown";
     const userRequests = requests.get(realIp) || [];
 
     // 清理过期请求
@@ -192,11 +192,42 @@ export function _resetLogThrottleForTests() {
   throttleState.clear();
 }
 
+const envInt = (name, fallback) => {
+  const n = Number.parseInt(process.env[name] ?? "", 10);
+  return Number.isFinite(n) && n >= 1 ? n : fallback;
+};
+
 // ---------------------------------------------------------------------------
-// 来源归一：IPv4 按单地址；IPv6 归并到 /64。
+// 来源识别：先从 x-forwarded-for 链里找出真实客户端，再把 IPv6 归并到 /64。
 // 同一条宽带下的 IPv6 临时地址会在同一 /64 内轮换，按整地址计数的话
 // 换一个接口标识就得到一个全新的配额，限频形同虚设。
 // ---------------------------------------------------------------------------
+
+/**
+ * 会在 x-forwarded-for 链尾各追加一跳的可信代理层数。
+ * 线上链路：客户端 → EdgeOne → OpenResty → 本应用。EdgeOne 追加真实客户端 IP
+ *（客户端自带的 XFF 原样保留在它前面），OpenResty 再追加 EdgeOne 节点 IP。
+ */
+const TRUSTED_PROXY_HOPS = envInt("TRUSTED_PROXY_HOPS", 2);
+
+/**
+ * x-forwarded-for 链里的真实客户端 IP：倒数第 TRUSTED_PROXY_HOPS 跳。
+ *
+ * 不能取第一跳——那是客户端想写什么就写什么的。2026-12-26 线上实测：自带
+ * `x-forwarded-for: 198.51.100.99` 的请求到达本应用时是
+ * `198.51.100.99, 120.229.89.123, 223.109.1.187`（真实客户端在倒数第二跳），
+ * 按第一跳取的话，限频与黑名单都能靠每个请求换一个随机头绕过。
+ * 跳数不足说明没经过这么多层代理（直连源站 / 本地 / 单测），
+ * 此时最后一跳就是最近一层可信代理记录下的对端地址。
+ */
+function clientIpFromChain(ip) {
+  const hops = String(ip ?? "")
+    .split(",")
+    .map((hop) => hop.trim().toLowerCase().replace(/^\[|\]$/g, ""))
+    .filter(Boolean);
+  if (!hops.length) return "";
+  return hops[Math.max(0, hops.length - TRUSTED_PROXY_HOPS)];
+}
 
 /** 把 IPv6 文本展开成 8 组小写十六进制（还原 :: 压缩与前导零）；不是合法 IPv6 返回 null */
 function expandIpv6(ip) {
@@ -239,22 +270,13 @@ function ipv6Prefix64(ip) {
   return groups ? groups.slice(0, 4).join(":") : null;
 }
 
-/** 取 x-forwarded-for 链里的真实客户端（第一段），去引号/括号、转小写 */
-function firstHopIp(ip) {
-  return String(ip ?? "")
-    .split(",")[0]
-    .trim()
-    .toLowerCase()
-    .replace(/^\[|\]$/g, "");
-}
-
 /** 限频/黑名单用的来源键：IPv4 原样，IPv6 归并到 /64 */
 export const rateLimitKey = (ip) => {
-  const first = firstHopIp(ip);
-  if (!first) return "unknown";
-  if (!first.includes(":")) return first;
-  const prefix = ipv6Prefix64(first);
-  return prefix ? `${prefix}::/64` : first;
+  const client = clientIpFromChain(ip);
+  if (!client) return "unknown";
+  if (!client.includes(":")) return client;
+  const prefix = ipv6Prefix64(client);
+  return prefix ? `${prefix}::/64` : client;
 };
 
 // ---------------------------------------------------------------------------
@@ -270,11 +292,6 @@ export const rateLimitKey = (ip) => {
 // - 被拒的请求不计数（不延长惩罚期，也保证单个 key 的内存有界）。
 // 各阈值可用环境变量覆盖。
 // ---------------------------------------------------------------------------
-const envInt = (name, fallback) => {
-  const n = Number.parseInt(process.env[name] ?? "", 10);
-  return Number.isFinite(n) && n >= 1 ? n : fallback;
-};
-
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
 
@@ -523,13 +540,13 @@ const BLOCKED_IPS = new Set([
 
 /**
  * 判断客户端 IP 是否命中黑名单。
- * - x-forwarded-for 可能是 "ip1, ip2" 链，取第一段（真实客户端 IP）
+ * - x-forwarded-for 可能是 "ip1, ip2" 链，取真实客户端所在的倒数第二跳（见 clientIpFromChain）
  * - 清洗：去引号/空白/括号、转小写
  * - 匹配：精确（Set）→ IPv6 按 /64 前缀（展开后再比，压缩/大小写写法不影响）
  */
 export const isBlockedIP = (ip) => {
   if (!ip) return false;
-  const first = firstHopIp(ip);
+  const first = clientIpFromChain(ip);
   if (!first) return false;
   if (BLOCKED_IPS.has(first)) return true;
   if (!first.includes(":")) return false;
