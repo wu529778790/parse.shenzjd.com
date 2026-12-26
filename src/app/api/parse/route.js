@@ -8,7 +8,16 @@
  */
 
 import { createApiHandler, safeStatus, enforceParseAccess } from "@/lib/api-middleware";
-import { logger, rateLimit, getClientIP, getCorsHeaders, isBlockedIP, errorResponse } from "@/lib/api-utils";
+import {
+  logger,
+  rateLimit,
+  getClientIP,
+  getCorsHeaders,
+  isBlockedIP,
+  errorResponse,
+  logThrottled,
+  rateLimitKey,
+} from "@/lib/api-utils";
 import { normalizeResult } from "@/lib/normalize-result";
 import {
   identifyPlatform,
@@ -20,9 +29,17 @@ import { public17Parse } from "@/lib/douyinFallback";
 import { getPlatformParser } from "@/lib/platformRoutes";
 import { honeypotResponse } from "@/lib/honeypot";
 import { verifyDirectUrl } from "@/lib/verifyUrl";
+import {
+  getNegativeCache,
+  isDeterministicFailure,
+  putNegativeCache,
+} from "@/lib/negative-cache";
 
 // 导入各平台解析器
 import { parseKuaishou } from "@/lib/kuaishouCore";
+
+/** 同一来源的同类拒绝日志的合并窗口（与 middleware 一致） */
+const LOG_MERGE_WINDOW_MS = 10 * 60 * 1000;
 
 // 平台解析器映射（优先于 route 模块的注册函数）
 const platformParsers = {
@@ -67,6 +84,13 @@ async function unifiedParser(input, options = {}) {
       }
 
       logger.log(`识别到平台: ${platform} (${getPlatformName(platform)})`);
+
+      // 确定性失败的短期负缓存：同一条链接短时间内反复解析直接返回上次结论
+      const negativeHit = getNegativeCache(input);
+      if (negativeHit) {
+        logger.log(`命中确定性失败负缓存: ${platform}`);
+        return negativeHit;
+      }
 
       const parser = await getParser(platform);
       if (!parser) {
@@ -135,7 +159,8 @@ async function unifiedParser(input, options = {}) {
                   result.data.videos.length > 0);
               if (!hasFallbackMedia) {
                 result.code = 201;
-                result.msg = "视频直链已失效（可能受平台限制或内容不可用），请稍后重试";
+                // 这类失效是确定性的（同一链接重试稳定复现），文案不再引导「稍后重试」
+                result.msg = "视频直链已失效：内容可能已删除、设为私密或受平台限制，重新解析通常无效";
               } else {
                 result.msg = result.msg || "解析成功";
               }
@@ -148,6 +173,9 @@ async function unifiedParser(input, options = {}) {
 
       if (result && result.platform === undefined) {
         result.platform = platform;
+      }
+      if (isDeterministicFailure(result)) {
+        putNegativeCache(input, result);
       }
       return result;
     }
@@ -255,9 +283,14 @@ export async function GET(request) {
   if (source && id) {
     // source+id 路径也受速率限制保护
     const clientIP = getClientIP(request);
-    // IP 黑名单（与中间件一致）：命中返回 200 + 蜜罐结构化数据（宣传公众号）
+    // IP 黑名单（与中间件一致）：命中返回 200 + 蜜罐结构化数据（宣传公众号）。
+    // 正常情况下中间件已按来源 IP 先行拦截，这里是不经过中间件时的纵深防御
     if (isBlockedIP(clientIP)) {
-      logger.warn(`黑名单 IP 命中蜜罐(source+id): ip=${clientIP}`);
+      logThrottled(
+        `blocked-ip:${rateLimitKey(clientIP)}`,
+        LOG_MERGE_WINDOW_MS,
+        () => `黑名单 IP 命中蜜罐(source+id): ip=${clientIP}`
+      );
       return Response.json(
         normalizeResult(honeypotResponse(source)),
         { status: 200, headers: corsHeaders }
@@ -266,7 +299,10 @@ export async function GET(request) {
     if (!rateLimit(clientIP)) {
       return Response.json(
         { code: 429, msg: "请求过于频繁，请稍后再试" },
-        { status: safeStatus(429), headers: corsHeaders }
+        {
+          status: safeStatus(429),
+          headers: { ...corsHeaders, "Retry-After": "60" },
+        }
       );
     }
 
