@@ -101,10 +101,45 @@ async function fetchXhsNoteHtml(url) {
 function isLoginUrl(url) {
   try {
     const u = new URL(url);
-    return (
-      u.hostname.toLowerCase().includes("xiaohongshu.com") &&
-      /^\/login$/.test(u.pathname)
-    );
+    return isXhsPageHost(u.hostname) && /^\/login$/.test(u.pathname);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 小红书笔记页域名：国内站 xiaohongshu.com 与海外站 rednote.com。
+ * 2026-12 线上实证：从本服务（新加坡）出口访问 www.xiaohongshu.com/discovery/item/…
+ * 会被 302 到 www.rednote.com 的同一路径，最终 URL 落在 rednote.com 上——
+ * 所有按 finalUrl 判断域名的地方必须同时认这两个域名，否则针对 xiaohongshu.com
+ * 写的识别（登录页 / 风控页 / 缺 noteId）在 rednote.com 上全部漏到兜底报错。
+ */
+function isXhsPageHost(hostname) {
+  const h = String(hostname || "").toLowerCase();
+  return (
+    h === "xiaohongshu.com" ||
+    h.endsWith(".xiaohongshu.com") ||
+    h === "rednote.com" ||
+    h.endsWith(".rednote.com")
+  );
+}
+
+function isXhsPageUrl(url) {
+  try {
+    return isXhsPageHost(new URL(url).hostname);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 风控 / 失效页：最终落在 /404/sec_<token>（国内站与 rednote.com 上形态一致）。
+ * 页面带 __INITIAL_STATE__ 但没有任何笔记数据。
+ */
+function isXhsRiskControlUrl(url) {
+  try {
+    const u = new URL(url);
+    return isXhsPageHost(u.hostname) && u.pathname.startsWith("/404/sec_");
   } catch {
     return false;
   }
@@ -354,6 +389,17 @@ async function xhs(url) {
       );
     }
 
+    // 风控 / 失效页（/404/sec_<token>）：页面带 __INITIAL_STATE__ 却没有任何笔记数据，
+    // 不识别会一路落到最后的「数据结构不匹配」（2026-12-23 线上 7 次）。
+    // 线上抽样：分享时间较早的链接会落到这里，重新分享的链接正常——按失效引导用户重新分享
+    if (isXhsRiskControlUrl(finalUrl)) {
+      debugLog("命中小红书风控/失效页:", finalUrl);
+      return output(
+        400,
+        "该分享链接已失效或被小红书限制访问，请在小红书 App 内重新打开笔记，点「分享 → 复制链接」后再试"
+      );
+    }
+
     if (!html) {
       return output(400, "请求失败，未获取到页面内容");
     }
@@ -364,7 +410,7 @@ async function xhs(url) {
     try {
       const parsedFinal = new URL(finalUrl);
       if (
-        parsedFinal.hostname.toLowerCase().includes("xiaohongshu.com") &&
+        isXhsPageHost(parsedFinal.hostname) &&
         (/^\/explore\/?$/.test(parsedFinal.pathname) ||
           /^\/user\/profile\/[^/]+\/?$/.test(parsedFinal.pathname))
       ) {
@@ -389,7 +435,7 @@ async function xhs(url) {
     }
 
     if (
-      !finalUrl.includes("xiaohongshu.com") &&
+      !isXhsPageUrl(finalUrl) &&
       !html.includes("__INITIAL_STATE__")
     ) {
       return output(

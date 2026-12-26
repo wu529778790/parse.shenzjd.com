@@ -61,7 +61,8 @@ export const PLATFORM_INFO: Record<PlatformKey, PlatformInfoEntry> = {
   [PLATFORMS.XHS]: {
     name: "小红书",
     nameEn: "Xiaohongshu",
-    domains: ["xiaohongshu.com", "xhslink.com", "xhslink.cn"],
+    // rednote.com 是小红书海外站：海外出口访问笔记页会被 302 过去，用户也可能直接贴它的链接
+    domains: ["xiaohongshu.com", "xhslink.com", "xhslink.cn", "rednote.com"],
     shortDomains: ["xhslink.com", "xhslink.cn"],
     supportsIdParse: false,
   },
@@ -311,6 +312,7 @@ export const ALL_DOMAINS: string[] = [
   "v.kuaishou.com",
   "xhslink.com",
   "xhslink.cn",
+  "rednote.com",
   "v.ixigua.com",
   "share.xiaochuankeji.cn",
   "share.huoshan.com",

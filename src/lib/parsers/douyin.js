@@ -19,6 +19,7 @@ import {
   parseMixDetail,
   parseMixAwemeList,
 } from "@/lib/douyin-extract";
+import { normalizeDouyinShortLink } from "@/utils/share";
 import {
   extractDouyinTtwid,
   getDouyinTtwid,
@@ -532,7 +533,8 @@ async function parseLive(roomId, ttwid) {
  */
 async function extractIdAndRedirectUrl(url) {
   try {
-    const response = await fetch(url, {
+    // 短链后面粘着口令数字码时截回合法短链（前端已处理，这里兜底直接调接口的情况）
+    const response = await fetch(normalizeDouyinShortLink(url), {
       headers: MOBILE_HEADERS,
       redirect: "follow",
       signal: AbortSignal.timeout(10000),

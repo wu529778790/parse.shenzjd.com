@@ -26,7 +26,12 @@ async function getMusicInfo(url) {
     const ugcMatch = redirectUrl.match(/ugc_video_id=(\d+)/);
 
     if (!trackMatch && !ugcMatch) {
-      return { code: 400, msg: "无法提取音乐ID" };
+      // 2026-12 线上 14 次：用户贴的是站点根地址 https://qishui.douyin.com/ 或口令码
+      // 粘连的残缺链接，明确告知需要的链接形态，而不是笼统的「无法提取音乐ID」
+      return {
+        code: 400,
+        msg: "未能从链接中识别汽水音乐内容：请打开歌曲页点「分享 → 复制链接」，粘贴完整链接（形如 https://qishui.douyin.com/s/…）",
+      };
     }
 
     // 2. 请求分享页，解析 _ROUTER_DATA

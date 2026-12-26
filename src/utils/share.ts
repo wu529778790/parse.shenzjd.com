@@ -2,20 +2,38 @@ import type { VideoPlatformKey } from "@/config/video-platforms";
 
 export type Platform = VideoPlatformKey;
 
+/**
+ * 归一化抖音短链：v.douyin.com/<code> 之后只保留这一段。
+ * 分享文案里紧跟短链的口令数字码（「https://v.douyin.com/xxxx/ 7.66 …」）在部分复制
+ * 路径下没有空格分隔，下面的正则会连着取成 v.douyin.com/xxxx/7.66；短链后面跟任何
+ * 路径都不是合法短链（2026-12-22 线上同一位用户连试 5 次全部「无法解析视频 ID」）。
+ * 服务端抖音解析器入口同样调用它兜底。非短链原样返回。
+ */
+export function normalizeDouyinShortLink(url: string): string {
+  return url.replace(
+    /^(https?:\/\/v\.douyin\.com\/[A-Za-z0-9_-]+)\/.*$/i,
+    "$1/"
+  );
+}
+
 // 提取文本中的第一个 URL（包含常见分享文案里的 URL）
 export function extractUrl(text: string): string | null {
   const httpUrl = text.match(
     /(https?:\/\/[^\s\u3000\u00A0，。！？、；：【】（）《》“”‘’]+)/
   );
   if (httpUrl && httpUrl[1]) {
-    return httpUrl[1].replace(/[，。！？、；：.,!?;]+$/, "");
+    return normalizeDouyinShortLink(
+      httpUrl[1].replace(/[，。！？、；：.,!?;]+$/, "")
+    );
   }
 
   const bareUrlMatch = text.match(
     /(?:^|\s)((?:[a-zA-Z0-9-]+\.)+[a-zA-Z]{2,}\/[^\s\u3000\u00A0，。！？、；：【】（）《》“”‘’]+)/
   );
   if (bareUrlMatch && bareUrlMatch[1]) {
-    return bareUrlMatch[1].replace(/[，。！？、；：.,!?;]+$/, "");
+    return normalizeDouyinShortLink(
+      bareUrlMatch[1].replace(/[，。！？、；：.,!?;]+$/, "")
+    );
   }
 
   return null;
@@ -37,6 +55,7 @@ export function hasValidVideoUrl(text: string): boolean {
     "xiaohongshu.com",
     "xhslink.com",
     "xhslink.cn",
+    "rednote.com",
     "bilibili.com",
     "b23.tv",
     "music.douyin.com",
@@ -127,7 +146,8 @@ export function detectPlatform(text: string): VideoPlatformKey | null {
   if (
     lower.includes("xhslink.com") ||
     lower.includes("xhslink.cn") ||
-    lower.includes("xiaohongshu.com")
+    lower.includes("xiaohongshu.com") ||
+    lower.includes("rednote.com")
   )
     return "xhs";
   if (lower.includes("video.weibo.com")) return "weibo";
@@ -153,14 +173,18 @@ export function extractUrlFromText(text: string): string | null {
     /(https?:\/\/[^\s\u3000\u00A0，。！？、；：【】（）《》"'"'"'"]+)/
   );
   if (httpUrl && httpUrl[1]) {
-    return httpUrl[1].replace(/[，。！？、；：.,!?;]+$/, "");
+    return normalizeDouyinShortLink(
+      httpUrl[1].replace(/[，。！？、；：.,!?;]+$/, "")
+    );
   }
 
   const bareUrlMatch = text.match(
     /(?:^|\s)((?:[a-zA-Z0-9-]+\.)+[a-zA-Z]{2,}\/[^\s\u3000\u00A0，。！？、；：【】（）《》"'"'"'"]+)/
   );
   if (bareUrlMatch && bareUrlMatch[1]) {
-    return bareUrlMatch[1].replace(/[，。！？、；：.,!?;]+$/, "");
+    return normalizeDouyinShortLink(
+      bareUrlMatch[1].replace(/[，。！？、；：.,!?;]+$/, "")
+    );
   }
 
   return null;
