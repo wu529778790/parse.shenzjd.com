@@ -14,12 +14,18 @@ import {
   parseErrorResponse,
   isBlockedIP,
   beijingNow,
+  logThrottled,
+  rateLimitKey,
 } from "@/lib/api-utils";
 import { normalizeResult } from "@/lib/normalize-result";
 import { recordParse } from "@/lib/analytics";
 import { getWxAuthCredential, checkWxAuthToken } from "@/lib/wx-auth-guard";
 import { honeypotResponse } from "@/lib/honeypot";
 import { getResultCache, putResultCache, resultStale } from "@/lib/result-cache";
+import { BLOCKED_PLATFORM_ROUTES } from "@/lib/blocked-platform-routes";
+
+/** 同一来源的同类拒绝日志的合并窗口 */
+const LOG_MERGE_WINDOW_MS = 10 * 60 * 1000;
 
 /**
  * 安全的状态码 - 确保在 200-599 范围内
@@ -44,37 +50,9 @@ export interface ApiHandlerOptions {
 type ParseFunction = (url: string) => Promise<Record<string, unknown> | null> | Record<string, unknown> | null;
 
 // 平台专用路由（/api/douyin 等）的域名白名单（route 名 → 域名后缀 + 中文名）。
-// 与 lib/platforms.ts 的 PLATFORM_INFO.domains/shortDomains 对齐（route 名与平台 key 命名
-// 不完全一致，如 /api/xhs→小红书、/api/ppxia→皮皮虾，故在此集中维护一份按 route 名的映射）。
-// 匹配规则：hostname === d || hostname.endsWith("." + d)，短链域名（v.douyin.com 等）
-// 由主域名 douyin.com 的 endsWith 覆盖，无需重复列出。
-const ROUTE_DOMAIN_MAP: Record<string, { name: string; hosts: string[] }> = {
-  douyin: { name: "抖音", hosts: ["douyin.com", "iesdouyin.com", "snssdk.com", "wtturl.cn"] },
-  bilibili: { name: "哔哩哔哩", hosts: ["bilibili.com", "b23.tv"] },
-  xhs: { name: "小红书", hosts: ["xiaohongshu.com", "xhslink.com", "xhslink.cn"] },
-  kuaishou: { name: "快手", hosts: ["kuaishou.com", "kuaishoup.com"] },
-  weibo: { name: "微博", hosts: ["weibo.com"] },
-  lvzhou: { name: "绿洲", hosts: ["weibo.cn"] },
-  ppxia: { name: "皮皮虾", hosts: ["pipix.com"] },
-  pipigx: { name: "皮皮搞笑", hosts: ["pipigx.com"] },
-  huoshan: { name: "火山", hosts: ["huoshan.com"] },
-  weishi: { name: "微视", hosts: ["weishi.qq.com"] },
-  xigua: { name: "西瓜视频", hosts: ["ixigua.com"] },
-  zuiyou: { name: "最右", hosts: ["izuiyou.com", "xiaochuankeji.com", "xiaochuankeji.cn"] },
-  quanmin: { name: "度小视", hosts: ["quanmin.baidu.com", "xspshare.baidu.com"] },
-  lishipin: { name: "梨视频", hosts: ["pearvideo.com"] },
-  huya: { name: "虎牙", hosts: ["huya.com"] },
-  acfun: { name: "AcFun", hosts: ["acfun.cn"] },
-  meipai: { name: "美拍", hosts: ["meipai.com"] },
-  doupai: { name: "逗拍", hosts: ["doupai.cc"] },
-  quanminkge: { name: "全民K歌", hosts: ["kg.qq.com", "quanmin.kg.qq.com"] },
-  sixroom: { name: "六间房", hosts: ["6.cn"] },
-  xinpianchang: { name: "新片场", hosts: ["xinpianchang.com"] },
-  haokan: { name: "好看视频", hosts: ["haokan.baidu.com", "haokan.hao123.com"] },
-  twitter: { name: "X (Twitter)", hosts: ["twitter.com", "x.com", "t.co"] },
-  tiktok: { name: "TikTok", hosts: ["tiktok.com", "vm.tiktok.com", "vt.tiktok.com"] },
-  qsmusic: { name: "汽水音乐", hosts: ["music.douyin.com", "qishui.douyin.com"] },
-};
+// 名单唯一来源在 lib/blocked-platform-routes.ts：middleware 用它在路由解析前短路
+// （那里不能引入本模块的 analytics / wx-auth 依赖），这里用它做纵深防御与域名校验。
+const ROUTE_DOMAIN_MAP = BLOCKED_PLATFORM_ROUTES;
 
 // 需强制微信认证的解析类路由 = 23 个平台专用接口 + 统一入口 /api/parse。
 // health/stats/image/engines 等非解析接口是原生路由（不经本中间件），天然不受影响。
@@ -169,15 +147,38 @@ export const createApiHandler = (
       // 日志失败不影响主流程
     }
 
+    const routeName = String(routeMatch?.[1] || "");
+    // IP 黑名单拦截（蜜罐模式）：绕过前端、预调解析接口的爬虫/脚本（名单见 api-utils.js）。
+    // 命中不再 403 拒绝，而是返回 200 + 结构化蜜罐数据（宣传公众号），
+    // 让脚本误以为抓取成功、继续消费，实际拿到的是引导文案（见 lib/honeypot.ts）。
+    // 放在分平台路由拒绝之前：黑名单来源访问任何解析类接口都拿蜜罐——对必 403 的
+    // 接口无退避重试的脚本，拿到「成功」更可能停下来。
+    // 主防线在 src/middleware.ts（路由解析前即返回，不进本函数），此处为纵深防御。
+    if (isBlockedIP(clientIP)) {
+      logThrottled(
+        `blocked-ip:${rateLimitKey(clientIP)}`,
+        LOG_MERGE_WINDOW_MS,
+        () => `黑名单 IP 命中蜜罐: ip=${clientIP} route=${routeName}`
+      );
+      const honeypot = normalizeResult(honeypotResponse(routeName));
+      return Response.json(honeypot, {
+        status: 200,
+        headers,
+      });
+    }
+
     // 分平台专用接口（/api/douyin、/api/xhs 等）对外一律拒绝：
     // 解析函数已下沉 lib/parsers/，统一入口 /api/parse 直接函数调用，
     // 不存在"内部转发"——因此这里不再有任何头/参数可以绕过 403
     // （旧版用客户端可伪造的 x-parse-internal 头区分内外，已被废除）。
     // 统一入口 /api/parse 本身不在映射表内，正常放行。
-    const routeName = String(routeMatch?.[1] || "");
+    // 不逐条记日志：单个脚本曾 29 分钟打出 11,217 行拒绝日志（占当日日志 88%）。
+    // middleware 是主防线，能走到这里说明它被绕过，按来源合并记录即可。
     if (routeName && routeName !== "parse" && ROUTE_DOMAIN_MAP[routeName]) {
-      logger.warn(
-        `分平台接口对外访问被拒绝: route=${routeName} ip=${clientIP}`
+      logThrottled(
+        `blocked-route:${routeName}:${rateLimitKey(clientIP)}`,
+        LOG_MERGE_WINDOW_MS,
+        () => `分平台接口对外访问被拒绝（绕过 middleware）: route=${routeName} ip=${clientIP}`
       );
       return Response.json(
         {
@@ -189,19 +190,6 @@ export const createApiHandler = (
           headers,
         }
       );
-    }
-
-    // IP 黑名单拦截（蜜罐模式）：绕过前端、预调解析接口的爬虫/脚本（名单见 api-utils.js）。
-    // 命中不再 403 拒绝，而是返回 200 + 结构化蜜罐数据（宣传公众号），
-    // 让脚本误以为抓取成功、继续消费，实际拿到的是引导文案（见 lib/honeypot.ts）。
-    // 放在 rateLimit 之前（静态 Set/前缀查询零成本）。
-    if (isBlockedIP(clientIP)) {
-      logger.warn(`黑名单 IP 命中蜜罐: ip=${clientIP} route=${String(routeMatch?.[1] || "")}`);
-      const honeypot = normalizeResult(honeypotResponse(String(routeMatch?.[1] || "")));
-      return Response.json(honeypot, {
-        status: 200,
-        headers,
-      });
     }
 
     // 每次解析打印一条流水日志（console.log 保证生产环境也输出，对齐 [usage] 风格；
@@ -223,13 +211,13 @@ export const createApiHandler = (
       );
     };
 
-    // 检查速率限制
+    // 检查速率限制（兜底层；对外的多级阈值在 middleware，Retry-After 与之口径一致）
     if (!rateLimit(clientIP)) {
       return Response.json(
         errorResponse("请求过于频繁，请稍后再试", 429),
         {
           status: safeStatus(429),
-          headers
+          headers: { ...headers, "Retry-After": "60" },
         }
       );
     }

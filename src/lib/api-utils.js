@@ -100,7 +100,8 @@ export const setCacheResponse = (url, data) => {
   logger.log('Cache set for:', url.substring(0, 50) + '...');
 };
 
-// 速率限制相关配置
+// 速率限制相关配置：路由处理函数内的兜底，与 middleware 的接口限频（API_RATE_LIMITS）
+// 是相互独立的两层计数，这里保持较宽的 60 次/分钟。
 export const rateLimit = (() => {
   const requests = new Map();
   const WINDOW_SIZE = 60000; // 1分钟
@@ -131,7 +132,7 @@ export const rateLimit = (() => {
     const recentRequests = userRequests.filter(time => now - time < WINDOW_SIZE);
 
     if (recentRequests.length >= MAX_REQUESTS) {
-      logger.warn(`Rate limit exceeded for IP: ${realIp}`);
+      logThrottled(`handler-rate-limit:${realIp}`, 60000, () => `Rate limit exceeded for IP: ${realIp}`);
       return false; // 超出限制
     }
 
@@ -146,6 +147,223 @@ export const rateLimit = (() => {
     return true; // 允许请求
   };
 })();
+
+// ---------------------------------------------------------------------------
+// 日志合并：同一 key 在窗口内只打第一条，被压掉的条数附在下一条末尾。
+// 用于「同一个来源在短时间内重复触发同一种拒绝」的场景——被刷的分平台路由
+// 曾 29 分钟打出 11,217 行（占当日日志 88%），把真正有用的流水全淹了。
+// ---------------------------------------------------------------------------
+const throttleState = new Map(); // key → { at, suppressed }
+const THROTTLE_MAX_KEYS = 2000;
+
+/**
+ * @param {string} key 合并键（如 `blocked-route:bilibili:<ip>`）
+ * @param {number} intervalMs 合并窗口
+ * @param {() => string} buildMessage 仅在真正落日志时才构造文案
+ * @returns {boolean} 本次是否落了日志
+ */
+export function logThrottled(key, intervalMs, buildMessage) {
+  const now = Date.now();
+  const state = throttleState.get(key);
+  if (state && now - state.at < intervalMs) {
+    state.suppressed += 1;
+    return false;
+  }
+  const suppressed = state ? state.suppressed : 0;
+  const message = buildMessage();
+  logger.warn(
+    suppressed > 0
+      ? `${message}（此前 ${Math.round(intervalMs / 1000)} 秒内另有 ${suppressed} 次同类已合并）`
+      : message
+  );
+  throttleState.delete(key);
+  throttleState.set(key, { at: now, suppressed: 0 });
+  if (throttleState.size > THROTTLE_MAX_KEYS) {
+    let removed = 0;
+    for (const k of throttleState.keys()) {
+      throttleState.delete(k);
+      if (++removed >= Math.ceil(THROTTLE_MAX_KEYS / 8)) break;
+    }
+  }
+  return true;
+}
+
+export function _resetLogThrottleForTests() {
+  throttleState.clear();
+}
+
+// ---------------------------------------------------------------------------
+// 来源归一：IPv4 按单地址；IPv6 归并到 /64。
+// 同一条宽带下的 IPv6 临时地址会在同一 /64 内轮换，按整地址计数的话
+// 换一个接口标识就得到一个全新的配额，限频形同虚设。
+// ---------------------------------------------------------------------------
+
+/** 把 IPv6 文本展开成 8 组小写十六进制（还原 :: 压缩与前导零）；不是合法 IPv6 返回 null */
+function expandIpv6(ip) {
+  const s = String(ip).toLowerCase();
+  if (!s.includes(":") || !/^[0-9a-f:.]+$/.test(s)) return null;
+  let head = s;
+  let tail = [];
+  const v4 = s.match(/^(.*:)((?:\d{1,3}\.){3}\d{1,3})$/);
+  if (v4) {
+    const octets = v4[2].split(".").map(Number);
+    if (octets.some((n) => n > 255)) return null;
+    head = v4[1];
+    if (head.endsWith(":") && !head.endsWith("::")) head = head.slice(0, -1);
+    tail = [
+      ((octets[0] << 8) | octets[1]).toString(16),
+      ((octets[2] << 8) | octets[3]).toString(16),
+    ];
+  }
+  const parts = head.split("::");
+  if (parts.length > 2) return null;
+  const left = parts[0] ? parts[0].split(":") : [];
+  const right = parts.length === 2 ? (parts[1] ? parts[1].split(":") : []) : [];
+  const groups = [...left, ...right, ...tail];
+  if (groups.some((g) => !/^[0-9a-f]{1,4}$/.test(g))) return null;
+  const missing = 8 - groups.length;
+  if (missing < 0 || (missing > 0 && parts.length !== 2)) return null;
+  // 统一写法：去掉各组的前导零（08a5 → 8a5），压缩写法与展开写法才能归到同一个键
+  const norm = (g) => parseInt(g, 16).toString(16);
+  return [
+    ...left.map(norm),
+    ...Array(missing).fill("0"),
+    ...right.map(norm),
+    ...tail.map(norm),
+  ];
+}
+
+/** IPv6 的 /64 前缀（前 4 组）；非 IPv6 或无法解析返回 null */
+function ipv6Prefix64(ip) {
+  const groups = expandIpv6(ip);
+  return groups ? groups.slice(0, 4).join(":") : null;
+}
+
+/** 取 x-forwarded-for 链里的真实客户端（第一段），去引号/括号、转小写 */
+function firstHopIp(ip) {
+  return String(ip ?? "")
+    .split(",")[0]
+    .trim()
+    .toLowerCase()
+    .replace(/^\[|\]$/g, "");
+}
+
+/** 限频/黑名单用的来源键：IPv4 原样，IPv6 归并到 /64 */
+export const rateLimitKey = (ip) => {
+  const first = firstHopIp(ip);
+  if (!first) return "unknown";
+  if (!first.includes(":")) return first;
+  const prefix = ipv6Prefix64(first);
+  return prefix ? `${prefix}::/64` : first;
+};
+
+// ---------------------------------------------------------------------------
+// 接口限频（2026-12-26）。背景：分平台路由被脚本 29 分钟刷了 11,217 次，
+// 第三方 App 把旧接口当通用入口；而解析/图片/视频代理此前只有 /api/parse
+// 的 60 次/分钟一道限制，两个代理完全不限。
+// 口径：
+// - 按「来源 IP 的请求速率」限制，不是按用户的次数配额——解析本身不设配额，
+//   窗口滚过即恢复；
+// - 多级滑动窗口：短窗（10s）压死循环突发，长窗（1 分钟 / 1 小时）压持续高频；
+// - 阈值取在「明显不是人在用」的量级：线上重度真实用户峰值为 1 分钟 7 次、
+//   6 秒内 5 次解析，阈值均在 3 倍以上，正常使用不会触发；
+// - 被拒的请求不计数（不延长惩罚期，也保证单个 key 的内存有界）。
+// 各阈值可用环境变量覆盖。
+// ---------------------------------------------------------------------------
+const envInt = (name, fallback) => {
+  const n = Number.parseInt(process.env[name] ?? "", 10);
+  return Number.isFinite(n) && n >= 1 ? n : fallback;
+};
+
+const SECOND = 1000;
+const MINUTE = 60 * SECOND;
+
+export const API_RATE_LIMITS = {
+  parse: {
+    windows: [
+      { max: envInt("RATE_LIMIT_PARSE_BURST", 10), windowMs: 10 * SECOND },
+      { max: envInt("RATE_LIMIT_PARSE_PER_MIN", 30), windowMs: MINUTE },
+      { max: envInt("RATE_LIMIT_PARSE_PER_HOUR", 300), windowMs: 60 * MINUTE },
+    ],
+  },
+  // 一页图文结果会并发加载十来张图，阈值比解析宽
+  image: {
+    windows: [
+      { max: envInt("RATE_LIMIT_IMAGE_BURST", 60), windowMs: 10 * SECOND },
+      { max: envInt("RATE_LIMIT_IMAGE_PER_MIN", 120), windowMs: MINUTE },
+    ],
+  },
+  // 浏览器 seek / 分片会产生多次 Range 请求
+  "video-proxy": {
+    windows: [
+      { max: envInt("RATE_LIMIT_VIDEO_BURST", 60), windowMs: 10 * SECOND },
+      { max: envInt("RATE_LIMIT_VIDEO_PER_MIN", 180), windowMs: MINUTE },
+    ],
+  },
+  // 已关闭的分平台接口：本身必 403，只是不让它被无限制刷
+  blocked: {
+    windows: [
+      { max: envInt("RATE_LIMIT_BLOCKED_BURST", 15), windowMs: 10 * SECOND },
+      { max: envInt("RATE_LIMIT_BLOCKED_PER_MIN", 30), windowMs: MINUTE },
+    ],
+  },
+};
+
+const RATE_LIMIT_MAX_TRACKED = 5000;
+
+/**
+ * 创建独立的限频器（默认实例见 checkApiRateLimit；测试可各建一个避免串状态）。
+ * @returns {(route: string, clientIP: string, now?: number) => { ok: boolean, retryAfter: number }}
+ *  retryAfter 单位秒，仅在 ok=false 时有意义。
+ */
+export function createApiRateLimiter() {
+  const hits = new Map(); // key → 被放行的请求时刻（升序）
+  const check = (route, clientIP, now = Date.now()) => {
+    const rule = API_RATE_LIMITS[route];
+    if (!rule) return { ok: true, retryAfter: 0 };
+    const key = `${route}|${rateLimitKey(clientIP)}`;
+    const maxWindowMs = Math.max(...rule.windows.map((w) => w.windowMs));
+    const times = (hits.get(key) || []).filter((t) => now - t < maxWindowMs);
+
+    let retryAfterMs = 0;
+    for (const w of rule.windows) {
+      let count = 0;
+      for (let i = times.length - 1; i >= 0 && now - times[i] < w.windowMs; i--) {
+        count += 1;
+      }
+      if (count >= w.max) {
+        // 窗口内最早的一条滑出窗口后才腾出名额
+        const oldest = times[times.length - count];
+        retryAfterMs = Math.max(retryAfterMs, oldest + w.windowMs - now);
+      }
+    }
+    if (retryAfterMs > 0) {
+      if (hits.has(key)) hits.set(key, times);
+      return { ok: false, retryAfter: Math.max(1, Math.ceil(retryAfterMs / 1000)) };
+    }
+
+    times.push(now);
+    hits.delete(key);
+    hits.set(key, times);
+    if (hits.size > RATE_LIMIT_MAX_TRACKED) {
+      let removed = 0;
+      for (const k of hits.keys()) {
+        hits.delete(k);
+        if (++removed >= Math.ceil(RATE_LIMIT_MAX_TRACKED / 8)) break;
+      }
+    }
+    return { ok: true, retryAfter: 0 };
+  };
+  /** 清空计数（仅测试使用） */
+  check.reset = () => hits.clear();
+  return check;
+}
+
+export const checkApiRateLimit = createApiRateLimiter();
+
+export function _resetRateLimitsForTests() {
+  checkApiRateLimit.reset();
+}
 
 // URL 验证函数
 export const isValidUrl = (string) => {
@@ -273,40 +491,50 @@ export const getClientIP = (request) => {
 };
 
 // ---------------------------------------------------------------------------
-// IP 黑名单：拦截绕过前端、直连解析接口的高频爬虫/脚本
-// （依据 data/*.log 的「未认证解析被拒绝」记录，2026-08-26 自动生成）。
-// - 前缀列表：高频段（>=30 次）按 IPv4 /24 或 IPv6 /64 段拉黑，避免误伤；
-// - 精确列表：低频单 IP 精确匹配。
-// 新增：前缀 → BLOCKED_IP_PREFIXES，单 IP → BLOCKED_IPS。
+// IP 黑名单：拦截绕过前端、直连解析接口的高频爬虫/脚本。
+// 命中后的处理见各入口：JSON 接口返回蜜罐（honeypot.ts），图片/视频代理 403。
+// - BLOCKED_IPV6_PREFIXES：按 /64 段拉黑（IPv6 临时地址在同一 /64 内轮换，
+//   按整地址拉黑换个标识就绕过），填写前 4 组；
+// - BLOCKED_IPS：低频单 IP 精确匹配（IPv4，或不需要整段拉黑的 IPv6）。
+// 入口同时有 middleware 与 createApiHandler 两处，名单在此唯一维护。
+// 新增来源：先在日志里确认是脚本行为（未认证连发 / 对必 403 的接口无退避重试），
+// 再加进来，并在旁边写明依据。
 // ---------------------------------------------------------------------------
-const BLOCKED_IP_PREFIXES = [
-  "240e:465:5d60:e459:",
-  "2409:8d34:26:674c:",
-];
+const BLOCKED_IPV6_PREFIXES = new Set([
+  "240e:465:5d60:e459",
+  "2409:8d34:26:674c",
+  // 2026-12-22 18:31–19:00：单地址 29 分钟请求 /api/bilibili 11,217 次
+  //（448 个抖音链接各重试约 25 次，无退避），同刻其 IPv4 出口见下方 223.73.221.226
+  "2409:8a55:5150:a1",
+  // 2026-11 / 2026-12：未认证批量解析，1 分钟内 10–11 连发（5 天 54 次）
+  "2408:8207:60c4:4ad0",
+]);
 const BLOCKED_IPS = new Set([
   "120.42.187.174",
   "110.248.71.229",
   "2409:8a34:4e86:73d0:80b2:7e98:30b9:743",
   "62.234.27.235",
   "27.149.93.103",
+  // 2026-12-22：与上方 2409:8a55:5150:a1 同一脚本的 IPv4 出口（同刻 179 次）
+  "223.73.221.226",
+  // 2026-12-21→25：阿里云主机，4 天 20 次未认证解析
+  "8.134.181.230",
 ]);
 
-
 /**
- * 判断客户端 IP 是否命中黑名单（解析类接口入口拦截用）。
+ * 判断客户端 IP 是否命中黑名单。
  * - x-forwarded-for 可能是 "ip1, ip2" 链，取第一段（真实客户端 IP）
  * - 清洗：去引号/空白/括号、转小写
- * - 匹配：前缀（IPv4 段 / IPv6 段）→ 精确（Set）
+ * - 匹配：精确（Set）→ IPv6 按 /64 前缀（展开后再比，压缩/大小写写法不影响）
  */
 export const isBlockedIP = (ip) => {
   if (!ip) return false;
-  const first = String(ip).split(",")[0].trim().toLowerCase().replace(/^\[|\]$/g, "");
+  const first = firstHopIp(ip);
   if (!first) return false;
-
-  for (const prefix of BLOCKED_IP_PREFIXES) {
-    if (first.startsWith(prefix)) return true;
-  }
-  return BLOCKED_IPS.has(first);
+  if (BLOCKED_IPS.has(first)) return true;
+  if (!first.includes(":")) return false;
+  const prefix = ipv6Prefix64(first);
+  return !!prefix && BLOCKED_IPV6_PREFIXES.has(prefix);
 };
 
 // CORS 头生成 — 仅允许 *.shenzjd.com

@@ -59,7 +59,38 @@ describe("api-middleware", () => {
     expect(res.status).toBe(429);
     const json = await res.json();
     expect(json.code).toBe(429);
+    // 与 middleware 的接口限频口径一致：告诉客户端多久后重试
+    expect(res.headers.get("Retry-After")).toBe("60");
     expect(parseSpy).not.toHaveBeenCalled();
+  });
+
+  it("黑名单来源访问已关闭的分平台接口：返回蜜罐而不是 403", async () => {
+    // 2026-12-22 的刷量脚本对必 403 的接口无退避重试了 11,217 次；
+    // 黑名单来源应拿到「成功」的蜜罐数据，而不是继续触发它的重试逻辑
+    vi.spyOn(apiUtils, "getClientIP").mockReturnValue("223.73.221.226");
+    const parseSpy = vi.fn();
+    const handler = createApiHandler(parseSpy, { shouldCache: false });
+
+    const res = await handler(
+      new Request("http://127.0.0.1/api/douyin?url=https%3A%2F%2Fv.douyin.com%2Fx%2F")
+    );
+
+    expect(res.status).toBe(200);
+    expect((await res.json()).data.honeypot).toBe(true);
+    expect(parseSpy).not.toHaveBeenCalled();
+  });
+
+  it("分平台接口的 403 不再逐条记日志（按来源合并）", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const parseSpy = vi.fn();
+    const handler = createApiHandler(parseSpy, { shouldCache: false });
+    for (let i = 0; i < 200; i++) {
+      await handler(new Request("http://127.0.0.1/api/bilibili?url=https%3A%2F%2Fb23.tv%2Fx"));
+    }
+    const lines = warn.mock.calls
+      .map((c) => String(c[0]))
+      .filter((m) => m.includes("分平台接口对外访问被拒绝"));
+    expect(lines.length).toBeLessThanOrEqual(1);
   });
 
   it("blocks SSRF attempts (sanitizeUrl returns null)", async () => {
