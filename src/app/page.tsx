@@ -101,6 +101,15 @@ export default function Home() {
     data: ApiResponse | null,
     errorMsg: string = ""
   ) => {
+    // 黑名单命中时接口仍返回 200 蜜罐（不给脚本「已被封禁」的反馈信号）；
+    // 只在页面上引导可能误封的真人通过公众号申诉，复用下方已有的反馈说明。
+    if (data?.data?.honeypot) {
+      setResult(null);
+      setError(
+        "当前访问暂不可用，如属误判请关注公众号「神族九帝」并发送消息反馈，我们会协助核查。"
+      );
+      return;
+    }
     setResult(data);
     setError(errorMsg);
   };

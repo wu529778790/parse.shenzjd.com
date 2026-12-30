@@ -75,6 +75,9 @@ export interface ParseData {
   time?: number | string;
   uid?: string;
   music?: { author: string; avatar: string };
+
+  /** 蜜罐标记：命中黑名单。后端照旧返回 200 不给脚本封禁信号，仅前端据此展示申诉引导 */
+  honeypot?: boolean;
 }
 
 export interface ApiResponse {
