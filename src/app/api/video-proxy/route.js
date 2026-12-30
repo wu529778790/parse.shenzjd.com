@@ -156,6 +156,16 @@ export async function GET(request) {
 
   const FIRST_BYTE_TIMEOUT_MS = 30000;
   const FIRST_BYTE_TIMEOUT = new Error("first-byte timeout");
+  // B站直链走专属超时：playurl 由新加坡出口签发（oi 绑定），但 host 被归一化到
+  // 国内 mirrorhw 节点，直连跨境常 30s 拿不到首字节，用户 30s 内早已断开（499），
+  // 再回退中继等 25s 才返回 504（2026-12-30 线上同一视频 6 次重试全失败）。
+  // 缩短到 8s 快速失败回退中继，与 B站 API 直连超时 DIRECT_API_TIMEOUT_MS 对齐。
+  const BILI_FIRST_BYTE_TIMEOUT_MS = 8000;
+  // 中继流式回退：单次首字节 12s、最多 2 次（消化瞬时超时），最坏 8+12+12=32s，
+  // 比原来的 30+25=55s 短，且给瞬时故障留一次恢复机会。
+  const BILI_RELAY_TIMEOUT_MS = 12000;
+  const BILI_RELAY_MAX_ATTEMPTS = 2;
+  const isBili = isBilibiliVideoUrl(target.href);
   // 传输阶段的空闲超时，与首字节超时是两件事（此前共用同一个常量）：
   // 持续这么久没有新分片进入 bodyGuard 才中止上游，见下方「空闲超时」说明
   const IDLE_TIMEOUT_MS =
@@ -190,11 +200,13 @@ export async function GET(request) {
    * 不能用 AbortSignal.timeout() 一刀切——它会连同 body 流一起掐断，
    * 大视频传输超过 30s 就会在中途断流（failed to pipe response / TimeoutError）。
    */
-  const armFirstByteTimer = () => {
+  const armFirstByteTimer = (
+    timeoutMs = isBili ? BILI_FIRST_BYTE_TIMEOUT_MS : FIRST_BYTE_TIMEOUT_MS
+  ) => {
     clearTimeout(timer);
     timer = setTimeout(
       () => upstreamController.abort(FIRST_BYTE_TIMEOUT),
-      FIRST_BYTE_TIMEOUT_MS
+      timeoutMs
     );
   };
   armFirstByteTimer();
@@ -211,7 +223,6 @@ export async function GET(request) {
   // B站直链（playurlv3，oi 绑定签发方 IP）走专属路径：直连一次即回退中继，
   // 不做直连重试——失败原因是「出口不对」（403）或「节点不可达」（mcdn 边缘
   // 节点海外连不通 ETIMEDOUT），换重试不换出口没有意义
-  const isBili = isBilibiliVideoUrl(target.href);
   let upstream;
   let lastErr;
   let directTimedOut = false;
@@ -294,28 +305,41 @@ export async function GET(request) {
   ) {
     upstream?.body?.cancel?.().catch?.(() => {});
     // 直连若触发首字节超时，upstreamController 已处于 aborted 状态；
-    // 回退中继前必须重建 AbortController 并重新 arm 定时器，否则中继请求会立刻被中止。
-    if (upstreamController.signal.aborted) {
-      upstreamController = new AbortController();
-      armFirstByteTimer();
-    }
-    try {
-      const viaRelay = await biliStreamFetch(target.href, {
-        headers,
-        signal: upstreamController.signal,
-      });
-      if (viaRelay) {
-        logger.log(
-          `video-proxy B站直链直连失败(${upstream ? `HTTP ${upstream.status}` : describeFetchError(lastErr)})，回退中继流式: host=${target.hostname}`
-        );
-        upstream = viaRelay;
+    // 每次回退前重建 AbortController 并重 arm 定时器，否则中继请求会立刻被中止。
+    // 中继瞬时超时（如广州出口抖动）重试一次，客户端断开 / 无中继 / client aborted 不重试。
+    for (let attempt = 0; attempt < BILI_RELAY_MAX_ATTEMPTS; attempt++) {
+      if (request.signal.aborted) break;
+      if (upstreamController.signal.aborted) {
+        upstreamController = new AbortController();
       }
-    } catch (e) {
-      logger.warn(
-        `video-proxy B站中继流式回退失败: host=${target.hostname} err=${e.message}`
-      );
-    } finally {
-      clearTimeout(timer);
+      armFirstByteTimer(BILI_RELAY_TIMEOUT_MS);
+      try {
+        const viaRelay = await biliStreamFetch(target.href, {
+          headers,
+          signal: upstreamController.signal,
+        });
+        if (viaRelay) {
+          logger.log(
+            `video-proxy B站直链直连失败(${upstream ? `HTTP ${upstream.status}` : describeFetchError(lastErr)})，回退中继流式: host=${target.hostname}`
+          );
+          upstream = viaRelay;
+          break;
+        }
+        break; // 未配置中继或 SCF 信封协议，重试无意义
+      } catch (e) {
+        logger.warn(
+          `video-proxy B站中继流式回退失败: host=${target.hostname} err=${e.message}`
+        );
+        if (
+          attempt + 1 < BILI_RELAY_MAX_ATTEMPTS &&
+          !request.signal.aborted &&
+          !String(e.message).includes("client aborted")
+        ) {
+          await new Promise((r) => setTimeout(r, 300));
+        }
+      } finally {
+        clearTimeout(timer);
+      }
     }
   }
 
