@@ -21,12 +21,13 @@ let anonCookieCache = "";
 
 // 从环境变量获取配置（UA 已统一写死在 bilibili-fetch.js，此处无需重复配置）
 
-// B站按请求出口 IP 分配 CDN 节点：海外出口（如本服务器在新加坡）拿到 akamaized.net
-// 海外节点，大陆用户浏览器无法播放。直链签名（upsig/uparams）不绑定 host，
-// 把海外 host 归一化为国内镜像节点（bilivideo.com）即可在大陆正常播放。
-// 2026-12-20 线上实证：原 mirrorbd（百度云 BOS）对大量视频回 404 NoSuchKey，
-// 实测 mirrorhw（华为云）与 mirror08c 稳定 200 OK。
-const BILI_CN_HOST = "upos-sz-mirrorhw.bilivideo.com";
+// B站直链保留 playurl 原始 CDN 节点，不再归一化到国内镜像节点。
+// 2026-12-30 线上实测（新加坡出口，无国内中继）：spi 匿名指纹 + view/playurl
+// 直连 5/5 code=0（0.15~0.23s），原始海外节点 upos-hz-mirrorakam.akamaized.net
+// 取流 5/5 206（TTFB 0.19~0.43s）；而把 host 换成国内 mirrorhw 后 5/5 被 302
+// 到第三方 PCDN 节点（zz12.yirujs.com），海外出口连不上必挂满首字节超时。
+// 网页端与小程序保存/下载都强制走 /api/video-proxy，海外节点不会直露给大陆浏览器；
+// 小程序播放直链优先偶有失败会自动切代理，整体不再依赖国内中转站。
 
 // 本地生成稳定 buvid3 兜底：B站对「无 Cookie 裸请求」风控最严，而匿名 Cookie
 // 只有在请求成功后才会从响应头捕获——被 -412 拦截的 IP 永远等不到下发（死循环）。
@@ -46,46 +47,6 @@ function generateBuvid3() {
 function proxyBiliImage(url) {
   if (!url) return url;
   return `/api/image?url=${encodeURIComponent(url)}`;
-}
-
-function isDomesticBiliCdnHost(hostname) {
-  const host = String(hostname || "").toLowerCase();
-  if (!host) return false;
-  if (host === "upos-sz-mirrorbd.bilivideo.com") return false;
-  return (
-    host === "bilivideo.com" ||
-    host.endsWith(".bilivideo.com") ||
-    host === "bilivideo.cn" ||
-    host.endsWith(".bilivideo.cn")
-  );
-}
-
-function normalizeCdnHost(url, backupUrls = []) {
-  try {
-    // 优先采用 B 站官方 backup_url 里自带的国内非 mirrorbd 镜像节点
-    if (Array.isArray(backupUrls)) {
-      for (const candidate of backupUrls) {
-        if (typeof candidate !== "string" || !candidate.startsWith("http")) {
-          continue;
-        }
-        try {
-          if (isDomesticBiliCdnHost(new URL(candidate).hostname)) {
-            return candidate;
-          }
-        } catch {
-          /* ignore invalid backup url */
-        }
-      }
-    }
-    const parsed = new URL(url);
-    if (parsed.hostname.endsWith(".akamaized.net")) {
-      parsed.hostname = BILI_CN_HOST;
-      return parsed.toString();
-    }
-  } catch (error) {
-    logger.error("Error normalizing CDN host:", error.message);
-  }
-  return url;
 }
 
 function cleanUrlParameters(url) {
@@ -409,7 +370,7 @@ async function bangumiPlayurlOnlyFallback(epId, headers, deadline) {
           .toISOString()
           .substr(11, 8),
         accept: playData.accept_description,
-        video_url: normalizeCdnHost(durl.url, durl.backup_url),
+        video_url: durl.url,
       },
     ],
     user: { name: "", user_img: "" },
@@ -545,7 +506,7 @@ async function getBilibiliBangumiInfo(kind, id, deadline) {
             .toISOString()
             .substr(11, 8),
           accept: playData.accept_description,
-          video_url: normalizeCdnHost(durl.url),
+          video_url: durl.url,
         },
       ],
       user,
@@ -683,9 +644,8 @@ async function getBilibiliVideoInfo(url) {
       );
       
       if (playUrl && playUrl.data?.durl?.[0]?.url) {
-        // 直链 host 归一化：优先选国内 backup_url，否则海外 akamaized 节点 → 国内 bilivideo.com 节点
-        const durl0 = playUrl.data.durl[0];
-        const video_url = normalizeCdnHost(durl0.url, durl0.backup_url);
+        // 保留 playurl 原始 CDN 节点（海外节点由本机直连取流，见文件顶部说明）
+        const video_url = playUrl.data.durl[0].url;
         return {
           title: page.part,
           duration: page.duration,

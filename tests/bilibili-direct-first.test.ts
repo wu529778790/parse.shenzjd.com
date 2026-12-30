@@ -1,11 +1,12 @@
 // @ts-nocheck
 /**
- * B 站直连优先、风控回退中继、裸域支持与国内 CDN 镜像优选测试（2026-12-20）。
+ * B 站直连优先、风控回退中继、裸域支持与保留原始 CDN 节点测试（2026-12-30）。
  *
  * 背景：广州中继回传未压缩大 JSON 到新加坡仅 ~10 KB/s，1.35MB 的 /x/web-interface/view
  * 稳定触发 20s 超时（9 天 39 次 25s 预算失败）；而新加坡本机带 spi buvid3/buvid4 + WBI
- * 直连同一批大 BV 号 100% 200 且耗时 170–338ms。同时原 mirrorbd 节点大量 404 NoSuchKey，
- * 改为优先选国内 backup_url 并把默认归一化节点换为 mirrorhw。
+ * 直连同一批大 BV 号 100% 200 且耗时 170–338ms。2026-12-30 实测原始海外节点取流
+ * 5/5 206（0.19~0.43s），归一化到国内 mirrorhw 后 5/5 被 302 到海外不可达 PCDN，
+ * 故不再做国内节点归一化，全链路直连无需国内中转站。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -122,7 +123,7 @@ describe("bilibili 直连优先与镜像节点优化", () => {
     expect(biliFetchMock.mock.calls[1][1]?.biliDirect).toBeUndefined();
   });
 
-  it("支持裸域 bilibili.com/video/<bvid>，并优先采用非 mirrorbd 的国内 backup_url", async () => {
+  it("支持裸域 bilibili.com/video/<bvid>，保留原始海外 CDN 节点不选国内 backup_url", async () => {
     biliFetchMock.mockImplementation(async (url) => {
       if (String(url).includes("/x/web-interface/view")) return jsonRes(VIEW_OK);
       return jsonRes(PLAYURL_AKAM);
@@ -131,7 +132,7 @@ describe("bilibili 直连优先与镜像节点优化", () => {
     const res = await getBilibiliVideoInfo("https://bilibili.com/video/BV1oJCQzYEZa/");
     expect(res.code).toBe(1);
     expect(res.data[0].video_url).toBe(
-      "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/1.mp4?upsig=abc"
+      "https://upos-hz-mirrorakam.akamaized.net/upgcxcode/1.mp4?upsig=abc"
     );
   });
 });
