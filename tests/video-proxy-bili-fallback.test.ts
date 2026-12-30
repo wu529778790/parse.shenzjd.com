@@ -2,10 +2,12 @@
 /**
  * B站直链视频代理的快速回退与中继重试（2026-12-30）。
  *
- * 线上 09:24~09:33 同一视频 6 次重试全失败：playurl 由新加坡出口签发
- * （oi 绑定），host 却归一化到国内 mirrorhw，直连 30s 首字节超时后用户早已
+ * 线上 09:24~09:33 同一视频 6 次重试全失败：playurl 由新加坡出口签发，
+ * host 归一化到国内 mirrorhw 后新加坡直连被 302 到第三方 PCDN 节点
+ * （zz12.yirujs.com），海外出口连不上该节点挂满 30s 首字节超时，用户早已
  * 断开（499），回退中继再等 25s 才 504，累计 55s 才报错。
- * 改为直连 8s 快速失败 + 中继 12s×2 次尝试，消掉长等待并兜住瞬时超时。
+ * 实测：新加坡直连 mirrorhw→302 超时；广州中继跟随同一 302 仅 0.14s、206。
+ * 改为直连 8s 快速失败 + 禁止跟随 3xx + 中继 12s×2 次尝试，直接从国内出口取流。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET } from "@/app/api/video-proxy/route.js";
@@ -118,5 +120,24 @@ describe("video-proxy：B站直连快速回退与中继重试", () => {
     const res = await p;
     expect(res.status).toBe(504);
     expect(relayCalls).toBe(2);
+  });
+
+  it("直连 302 不跟随第三方 PCDN，立即回退中继流式取流", async () => {
+    fetchMock.mockImplementation((url, init) => {
+      if (String(url).includes("relay.example.com")) {
+        return Promise.resolve(relayResponses[relayCalls++] || relayOk());
+      }
+      return Promise.resolve(
+        new Response("<html>302</html>", {
+          status: 302,
+          headers: { location: "https://zz12.yirujs.com/upgcxcode/a.mp4" },
+        })
+      );
+    });
+
+    const res = await GET(makeReq());
+    expect(fetchMock.mock.calls[0][1].redirect).toBe("manual");
+    expect(relayCalls).toBe(1);
+    expect(res.status).toBe(200);
   });
 });

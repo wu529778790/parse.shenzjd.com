@@ -245,6 +245,11 @@ export async function GET(request) {
       upstream = await fetch(target.href, {
         headers,
         signal: upstreamController.signal,
+        // B站直连禁止跟随 302：新加坡出口访问国内 mirrorhw 节点会被重定向到
+        // 第三方 PCDN 节点（如 zz12.yirujs.com），海外出口连不上该节点会挂满
+        // 首字节超时；改由国内中继跟随同一 302 流式取流（实测 0.14s 首字节）。
+        // 解析层仍返回国内节点，小程序直连体验不受影响。
+        redirect: isBili ? "manual" : "follow",
       });
       break; // 成功拿到响应头，跳出重试循环
     } catch (e) {
