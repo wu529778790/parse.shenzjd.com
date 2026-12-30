@@ -220,7 +220,7 @@ const TRUSTED_PROXY_HOPS = envInt("TRUSTED_PROXY_HOPS", 2);
  * 跳数不足说明没经过这么多层代理（直连源站 / 本地 / 单测），
  * 此时最后一跳就是最近一层可信代理记录下的对端地址。
  */
-function clientIpFromChain(ip) {
+export function clientIpFromChain(ip) {
   const hops = String(ip ?? "")
     .split(",")
     .map((hop) => hop.trim().toLowerCase().replace(/^\[|\]$/g, ""))

@@ -300,6 +300,10 @@ describe("middleware：/api/* 入口防护", () => {
     const json = await parse.json();
     expect(json.code).toBe(200);
     expect(json.data.honeypot).toBe(true);
+    // 页面申诉提示所需的真实客户端 IP 与风控原因；msg 仍保持宣传口径
+    expect(json.data.clientIp).toBe(ip);
+    expect(json.data.riskReason).toContain("高频");
+    expect(json.msg).toContain("神族九帝");
 
     const dead = middleware(makeReq("/api/bilibili?url=x", xff(ip)));
     expect(dead.status).toBe(200);
@@ -375,7 +379,10 @@ describe("middleware：/api/* 入口防护", () => {
     // 真实来源在黑名单里：第一跳伪装成别的地址也拿蜜罐
     const honeypot = middleware(makeReq(path, xff(chain("203.0.113.9", "223.73.221.226"))));
     expect(honeypot.status).toBe(200);
-    expect((await honeypot.json()).data.honeypot).toBe(true);
+    const honeypotJson = await honeypot.json();
+    expect(honeypotJson.data.honeypot).toBe(true);
+    // 回显的是倒数第二跳的真实客户端，不受伪造第一跳影响
+    expect(honeypotJson.data.clientIp).toBe("223.73.221.226");
   });
 
   it("429 响应对允许的来源带 CORS 头", async () => {

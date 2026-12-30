@@ -13,6 +13,7 @@ import {
   serverErrorResponse,
   parseErrorResponse,
   isBlockedIP,
+  clientIpFromChain,
   beijingNow,
   logThrottled,
   rateLimitKey,
@@ -160,7 +161,9 @@ export const createApiHandler = (
         LOG_MERGE_WINDOW_MS,
         () => `黑名单 IP 命中蜜罐: ip=${clientIP} route=${routeName}`
       );
-      const honeypot = normalizeResult(honeypotResponse(routeName));
+      const honeypot = normalizeResult(
+        honeypotResponse(routeName, clientIpFromChain(clientIP))
+      );
       return Response.json(honeypot, {
         status: 200,
         headers,

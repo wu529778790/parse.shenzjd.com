@@ -208,6 +208,8 @@ describe("api-middleware", () => {
     expect(json.code).toBe(200);
     // 蜜罐标志 + 宣传文案 + 引导链接
     expect(json.data.honeypot).toBe(true);
+    expect(json.data.clientIp).toBe("120.42.187.174");
+    expect(json.data.riskReason).toContain("高频");
     expect(json.msg).toContain("神族九帝");
     expect(json.data.url).toContain("parse.shenzjd.com");
   });

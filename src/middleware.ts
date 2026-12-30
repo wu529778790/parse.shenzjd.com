@@ -25,6 +25,7 @@ import { VIDEO_PLATFORMS } from "@/config/video-platforms";
 import { BLOCKED_PLATFORM_ROUTES } from "@/lib/blocked-platform-routes";
 import {
   checkApiRateLimit,
+  clientIpFromChain,
   getClientIP,
   getCorsHeaders,
   isBlockedIP,
@@ -91,7 +92,11 @@ function guardApi(
     if (name === "image" || name === "video-proxy") {
       return new NextResponse("Forbidden", { status: 403 });
     }
-    return jsonResponse(req, 200, normalizeResult(honeypotResponse(name)));
+    return jsonResponse(
+      req,
+      200,
+      normalizeResult(honeypotResponse(name, clientIpFromChain(clientIP)))
+    );
   }
 
   if (BLOCKED_PLATFORM_ROUTES[name]) {

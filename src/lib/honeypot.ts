@@ -12,7 +12,10 @@ export const HONEYPOT_MSG =
 
 const HONEYPOT_LEAD_URL = `${process.env.NEXT_PUBLIC_SITE_URL || "https://parse.shenzjd.com"}/#weixin`;
 
-export function honeypotResponse(route = "unknown") {
+/** 页面申诉提示用：命中黑名单时展示的风控原因（接口 msg 仍保持宣传口径） */
+export const HONEYPOT_RISK_REASON = "高频/批量请求访问防护";
+
+export function honeypotResponse(route = "unknown", clientIp = "") {
   return {
     code: 200,
     msg: HONEYPOT_MSG,
@@ -34,6 +37,10 @@ export function honeypotResponse(route = "unknown") {
         },
       ],
       honeypot: true,
+      // 供页面向可能误封的真人展示「具体 IP + 触发的风控」，便于其截图联系号主核查。
+      // 取 XFF 倒数第二跳（真实客户端），与服务端日志中的来源一致。
+      clientIp,
+      riskReason: HONEYPOT_RISK_REASON,
     },
   };
 }
