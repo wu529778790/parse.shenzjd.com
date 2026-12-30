@@ -49,6 +49,17 @@ describe("api-utils：黑名单与来源归并", () => {
   it("拉黑未认证连发的脚本来源", () => {
     expect(isBlockedIP("2408:8207:60c4:4ad0:968:24b1:26a7:6f0d")).toBe(true);
     expect(isBlockedIP("8.134.181.230")).toBe(true);
+    // 2026-12-27/29 日志复盘：换 /64 与新出口继续批量发不同抖音短链、全部 401
+    expect(isBlockedIP("2408:8207:60c2:74a0:c88:7e29:e656:f39f, 116.153.84.58")).toBe(true);
+    expect(isBlockedIP("2408:8207:60c2:74a0:d159:4246:68ca:6bc4, 114.66.250.60")).toBe(true);
+    expect(isBlockedIP("2408:822e:bed3:35a0:f8c3:d77d:c947:2e00, 36.250.5.243")).toBe(true);
+    expect(isBlockedIP("125.34.123.181, 114.66.250.60")).toBe(true);
+    expect(isBlockedIP("2409:894a:5c6d:870:18f5:50b9:2bb2:6d24, 120.226.146.183")).toBe(true);
+    // 相邻 /64、相邻 IPv4，以及单链接慢速重试的来源不误伤
+    expect(isBlockedIP("2408:8207:60c2:74a1:c88:7e29:e656:f39f")).toBe(false);
+    expect(isBlockedIP("125.34.123.182")).toBe(false);
+    expect(isBlockedIP("2409:895a:22fe:8479:c083:93ff:feb8:8071")).toBe(false);
+    expect(isBlockedIP("240e:43d:5008:1d54:dd14:432:b1dc:ba70")).toBe(false);
   });
 
   it("IPv6 前缀匹配不受 :: 压缩与大小写写法影响", () => {
