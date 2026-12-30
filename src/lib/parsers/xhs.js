@@ -68,6 +68,15 @@ function normalizeXhsUrl(url) {
       u.protocol = "https:";
       return u.toString();
     }
+    // red_video 页（视频笔记独立路径）的 SSR 不下发笔记数据：__INITIAL_STATE__
+    // 里 noteData.data 为空（2026-12-30 线上 2 次「数据结构不匹配」实锤）。
+    // 同一笔记走 /explore/<id> 会被 302 到 /discovery/item/<id>，页面带完整
+    // noteData（含 video.media.stream）。保留 xsec_token 等参数，仅改写路径。
+    const m = u.pathname.match(/^\/red_video\/([0-9a-zA-Z]+)\/?$/);
+    if (m && isXhsPageHost(host)) {
+      u.pathname = `/explore/${m[1]}`;
+      return u.toString();
+    }
   } catch {
     /* ignore */
   }

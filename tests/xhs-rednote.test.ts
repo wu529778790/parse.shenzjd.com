@@ -57,6 +57,31 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+describe("xhs：red_video 页改写", () => {
+  // 2026-12-30 线上实证：/red_video/<id> 页面的 __INITIAL_STATE__ 里
+  // noteData.data 为空（SSR 不下发笔记数据），原样解析只会落到
+  // 「数据结构不匹配」；同一笔记走 /explore/<id> 能拿到完整数据。
+  it("red_video 链接改写为 /explore/ 后能解析出笔记数据", async () => {
+    const redVideo = `https://www.xiaohongshu.com/red_video/${NOTE_ID}?xsec_token=abc&xsec_source=pc_dual_feed`;
+    const explore = `https://www.xiaohongshu.com/explore/${NOTE_ID}?xsec_token=abc&xsec_source=pc_dual_feed`;
+    const requested = [];
+    global.fetch = vi.fn().mockImplementation(async (url) => {
+      requested.push(url);
+      // red_video 页 SSR 无笔记数据（真实形态）
+      if (url === redVideo) return pageResponse(url, RISK_STATE);
+      return pageResponse(url, NOTE_STATE);
+    });
+
+    const result = await xhs(redVideo);
+
+    expect(result.code).toBe(200);
+    expect(result.data.title).toBe("测试笔记");
+    // 请求应落在改写后的 /explore/<id>，且 xsec_token 参数被保留
+    expect(requested[0]).toBe(explore);
+    expect(requested).not.toContain(redVideo);
+  });
+});
+
 describe("xhs：rednote.com 别名", () => {
   it("rednote.com 链接能被识别为小红书", () => {
     expect(identifyPlatform("https://www.rednote.com/discovery/item/6aa816c2")).toBe("redbook");
