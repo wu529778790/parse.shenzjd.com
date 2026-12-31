@@ -80,10 +80,10 @@ export function extractStateJson(html, stateKey) {
   return null;
 }
 
-/** meta refresh 跳转地址（yspapp.cn 短链落地页） */
+/** meta refresh 跳转地址（yspapp.cn 短链落地页；URL 值可能带单引号包裹） */
 export function extractMetaRefresh(html) {
   const m = html.match(
-    /<meta[^>]+http-equiv=["']?refresh["']?[^>]+content=["'][^"']*url=([^"'>\s]+)/i
+    /<meta[^>]+http-equiv=["']?refresh["']?[^>]+content=["'][^"']*url=["']?([^"'>\s]+)/i
   );
   return m ? m[1] : "";
 }
@@ -380,6 +380,37 @@ async function yangshipinParse(shareUrl) {
           vid,
         },
       };
+    }
+    // 抢救：portrait 页是 feed 流，URL vid 可能已过期（2026-12-31 实测：
+    // URL vid=l00005817wl 已失效 em=62，落地页 SSR vid=l000071lxuq 正常出流）。
+    // URL vid 播放失败时抓落地页取 SSR vid 重试一次（vid 不同才值得重试）。
+    if (/portrait_video/.test(pageUrl)) {
+      try {
+        const res = await fetch(pageUrl, { redirect: "follow", headers: BASE_HEADERS });
+        if (res.ok) {
+          const meta = extractVideoMetaFromStates(await res.text());
+          if (meta?.vid && meta.vid !== vid) {
+            const rescue = await fetchVideoUrlByVid(meta.vid);
+            if (rescue.url) {
+              return {
+                code: 200,
+                msg: "解析成功",
+                data: {
+                  title: meta.title || rescue.title || "央视频",
+                  author: meta.author,
+                  avatar: meta.avatar,
+                  cover: meta.cover,
+                  type: "video",
+                  url: rescue.url,
+                  vid: meta.vid,
+                },
+              };
+            }
+          }
+        }
+      } catch {
+        // 抢救失败沿用原失败结果
+      }
     }
     return vod;
   }
