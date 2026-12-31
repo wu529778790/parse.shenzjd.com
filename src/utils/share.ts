@@ -84,6 +84,9 @@ export function hasValidVideoUrl(text: string): boolean {
     "tiktok.com",
     "vm.tiktok.com",
     "vt.tiktok.com",
+    "dewu.com",
+    "dw4.co",
+    "poizon.com",
   ];
   const t = text.toLowerCase();
   return supported.some((d) => t.includes(d));
@@ -164,6 +167,12 @@ export function detectPlatform(text: string): VideoPlatformKey | null {
     return "tiktok";
   if (lower.includes("snssdk.com") || lower.includes("douyin.com"))
     return "douyin";
+  if (
+    lower.includes("dewu.com") ||
+    lower.includes("dw4.co") ||
+    lower.includes("poizon.com")
+  )
+    return "dewu";
 
   return null;
 }

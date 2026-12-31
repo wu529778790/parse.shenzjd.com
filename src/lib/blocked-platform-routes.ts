@@ -43,4 +43,5 @@ export const BLOCKED_PLATFORM_ROUTES: Record<
   twitter: { name: "X (Twitter)", hosts: ["twitter.com", "x.com", "t.co"] },
   tiktok: { name: "TikTok", hosts: ["tiktok.com", "vm.tiktok.com", "vt.tiktok.com"] },
   qsmusic: { name: "汽水音乐", hosts: ["music.douyin.com", "qishui.douyin.com"] },
+  dewu: { name: "得物", hosts: ["dewu.com", "poizon.com", "dw4.co"] },
 };

@@ -160,6 +160,12 @@ export const VIDEO_PLATFORMS = {
     gradient: "from-[#010101] to-[#25f4ee]",
     logo: "/logos/tiktok.png",
   },
+  dewu: {
+    name: "得物",
+    emoji: "👟",
+    color: "#1ec7a0",
+    gradient: "from-[#1ec7a0] to-[#0b8065]",
+  },
 } as const;
 
 export type VideoPlatformKey = keyof typeof VIDEO_PLATFORMS;

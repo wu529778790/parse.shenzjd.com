@@ -30,6 +30,7 @@ export const PLATFORMS = {
   QUANMIN: "quanmin", // 度小视
   TIKTOK: "tiktok",
   QSMUSIC: "qsmusic", // 汽水音乐
+  DEWU: "dewu", // 得物
 } as const;
 
 type PlatformKey = (typeof PLATFORMS)[keyof typeof PLATFORMS];
@@ -220,6 +221,13 @@ export const PLATFORM_INFO: Record<PlatformKey, PlatformInfoEntry> = {
     shortDomains: ["qishui.douyin.com"],
     supportsIdParse: true,
   },
+  [PLATFORMS.DEWU]: {
+    name: "得物",
+    nameEn: "Dewu",
+    domains: ["dewu.com", "poizon.com", "dw4.co"],
+    shortDomains: ["dw4.co"],
+    supportsIdParse: false,
+  },
 };
 
 // 从 URL 识别平台
@@ -307,6 +315,10 @@ export const ALL_DOMAINS: string[] = [
   "tiktok.com",
   "vm.tiktok.com",
   "vt.tiktok.com",
+  // 得物
+  "dewu.com",
+  "poizon.com",
+  "dw4.co",
   // 短链接域名
   "v.douyin.com",
   "v.kuaishou.com",
