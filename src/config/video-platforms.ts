@@ -196,6 +196,12 @@ export const VIDEO_PLATFORMS = {
     color: "#1a3c8f",
     gradient: "from-[#1a3c8f] to-[#3f6fd8]",
   },
+  finder: {
+    name: "视频号",
+    emoji: "🌅",
+    color: "#fa9d3b",
+    gradient: "from-[#fa9d3b] to-[#fa5d3b]",
+  },
 } as const;
 
 export type VideoPlatformKey = keyof typeof VIDEO_PLATFORMS;

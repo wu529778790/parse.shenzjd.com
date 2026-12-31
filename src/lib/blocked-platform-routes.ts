@@ -49,4 +49,5 @@ export const BLOCKED_PLATFORM_ROUTES: Record<
   toutiao: { name: "今日头条", hosts: ["toutiao.com"] },
   lofter: { name: "网易LOFTER", hosts: ["lofter.com"] },
   cctv: { name: "央视", hosts: ["tv.cctv.com", "tv.cctv.cn"] },
+  finder: { name: "微信视频号", hosts: ["weixin.qq.com", "channels.weixin.qq.com"] },
 };

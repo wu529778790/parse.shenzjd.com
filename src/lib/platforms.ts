@@ -36,6 +36,7 @@ export const PLATFORMS = {
   TOUTIAO: "toutiao", // 今日头条
   LOFTER: "lofter", // 网易 LOFTER
   CCTV: "cctv", // 央视
+  FINDER: "finder", // 微信视频号
 } as const;
 
 type PlatformKey = (typeof PLATFORMS)[keyof typeof PLATFORMS];
@@ -268,6 +269,13 @@ export const PLATFORM_INFO: Record<PlatformKey, PlatformInfoEntry> = {
     shortDomains: [],
     supportsIdParse: false,
   },
+  [PLATFORMS.FINDER]: {
+    name: "微信视频号",
+    nameEn: "WeChat Channels",
+    domains: ["weixin.qq.com", "channels.weixin.qq.com"],
+    shortDomains: ["weixin.qq.com"],
+    supportsIdParse: false,
+  },
 };
 
 // 从 URL 识别平台
@@ -372,6 +380,9 @@ export const ALL_DOMAINS: string[] = [
   // 央视
   "tv.cctv.com",
   "tv.cctv.cn",
+  // 微信视频号
+  "weixin.qq.com",
+  "channels.weixin.qq.com",
   // 短链接域名
   "v.douyin.com",
   "v.kuaishou.com",

@@ -89,6 +89,8 @@ export function hasValidVideoUrl(text: string): boolean {
     "poizon.com",
     "mp.weixin.qq.com",
     "zhihu.com",
+    "weixin.qq.com",
+    "channels.weixin.qq.com",
     "toutiao.com",
     "m.toutiao.com",
     "lofter.com",
