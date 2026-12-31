@@ -38,6 +38,9 @@ export const PLATFORMS = {
   CCTV: "cctv", // 央视
   FINDER: "finder", // 微信视频号
   YANGSHIPIN: "yangshipin", // 央视频
+  QQMUSIC: "qqmusic", // QQ 音乐
+  NETEASE: "netease", // 网易云音乐
+  KUGOU: "kugou", // 酷狗音乐
 } as const;
 
 type PlatformKey = (typeof PLATFORMS)[keyof typeof PLATFORMS];
@@ -284,6 +287,27 @@ export const PLATFORM_INFO: Record<PlatformKey, PlatformInfoEntry> = {
     shortDomains: ["yspapp.cn"],
     supportsIdParse: false,
   },
+  [PLATFORMS.QQMUSIC]: {
+    name: "QQ音乐",
+    nameEn: "QQ Music",
+    domains: ["y.qq.com"],
+    shortDomains: [],
+    supportsIdParse: false,
+  },
+  [PLATFORMS.NETEASE]: {
+    name: "网易云音乐",
+    nameEn: "NetEase Music",
+    domains: ["music.163.com", "163cn.tv"],
+    shortDomains: ["163cn.tv"],
+    supportsIdParse: false,
+  },
+  [PLATFORMS.KUGOU]: {
+    name: "酷狗音乐",
+    nameEn: "Kugou Music",
+    domains: ["kugou.com"],
+    shortDomains: ["t1.kugou.com"],
+    supportsIdParse: false,
+  },
 };
 
 // 从 URL 识别平台
@@ -394,6 +418,12 @@ export const ALL_DOMAINS: string[] = [
   // 央视频
   "yangshipin.cn",
   "yspapp.cn",
+  // 音乐平台
+  "y.qq.com",
+  "music.163.com",
+  "163cn.tv",
+  "kugou.com",
+  "t1.kugou.com",
   // 短链接域名
   "v.douyin.com",
   "v.kuaishou.com",

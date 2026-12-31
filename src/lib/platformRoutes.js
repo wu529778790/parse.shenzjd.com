@@ -43,6 +43,9 @@ export const platformRoutes = {
   cctv: () => import("@/lib/parsers/cctv"),
   finder: () => import("@/lib/parsers/finder"),
   yangshipin: () => import("@/lib/parsers/yangshipin"),
+  qqmusic: () => import("@/lib/parsers/qqmusic"),
+  netease: () => import("@/lib/parsers/netease"),
+  kugou: () => import("@/lib/parsers/kugou"),
 };
 
 /** 平台 key → 解析函数（动态加载 lib/parsers 模块的默认导出） */

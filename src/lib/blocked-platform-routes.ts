@@ -51,4 +51,7 @@ export const BLOCKED_PLATFORM_ROUTES: Record<
   cctv: { name: "央视", hosts: ["tv.cctv.com", "tv.cctv.cn"] },
   finder: { name: "微信视频号", hosts: ["weixin.qq.com", "channels.weixin.qq.com"] },
   yangshipin: { name: "央视频", hosts: ["yangshipin.cn", "yspapp.cn"] },
+  qqmusic: { name: "QQ音乐", hosts: ["y.qq.com"] },
+  netease: { name: "网易云音乐", hosts: ["music.163.com", "163cn.tv"] },
+  kugou: { name: "酷狗音乐", hosts: ["kugou.com"] },
 };

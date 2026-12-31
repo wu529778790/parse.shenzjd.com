@@ -208,6 +208,24 @@ export const VIDEO_PLATFORMS = {
     color: "#c7a253",
     gradient: "from-[#c7a253] to-[#9a7a2e]",
   },
+  qqmusic: {
+    name: "QQ音乐",
+    emoji: "🐧",
+    color: "#31c27c",
+    gradient: "from-[#31c27c] to-[#1faa64]",
+  },
+  netease: {
+    name: "网易云音乐",
+    emoji: "🎶",
+    color: "#c20c0c",
+    gradient: "from-[#c20c0c] to-[#e33]",
+  },
+  kugou: {
+    name: "酷狗音乐",
+    emoji: "🐶",
+    color: "#2ca6e0",
+    gradient: "from-[#2ca6e0] to-[#1a7fb3]",
+  },
 } as const;
 
 export type VideoPlatformKey = keyof typeof VIDEO_PLATFORMS;

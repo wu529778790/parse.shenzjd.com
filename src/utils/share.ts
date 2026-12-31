@@ -93,6 +93,10 @@ export function hasValidVideoUrl(text: string): boolean {
     "channels.weixin.qq.com",
     "yangshipin.cn",
     "yspapp.cn",
+    "y.qq.com",
+    "music.163.com",
+    "163cn.tv",
+    "kugou.com",
     "toutiao.com",
     "m.toutiao.com",
     "lofter.com",
@@ -189,6 +193,10 @@ export function detectPlatform(text: string): VideoPlatformKey | null {
     return "finder";
   if (lower.includes("yangshipin.cn") || lower.includes("yspapp.cn"))
     return "yangshipin";
+  if (lower.includes("y.qq.com")) return "qqmusic";
+  if (lower.includes("music.163.com") || lower.includes("163cn.tv") || lower.includes("fn.music.163.com"))
+    return "netease";
+  if (lower.includes("kugou.com")) return "kugou";
   if (lower.includes("zhuanlan.zhihu.com") || lower.includes("zhihu.com"))
     return "zhihu";
   if (
