@@ -48,4 +48,5 @@ export const BLOCKED_PLATFORM_ROUTES: Record<
   zhihu: { name: "知乎", hosts: ["zhihu.com"] },
   toutiao: { name: "今日头条", hosts: ["toutiao.com"] },
   lofter: { name: "网易LOFTER", hosts: ["lofter.com"] },
+  cctv: { name: "央视", hosts: ["tv.cctv.com", "tv.cctv.cn"] },
 };

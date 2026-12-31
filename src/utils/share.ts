@@ -92,6 +92,8 @@ export function hasValidVideoUrl(text: string): boolean {
     "toutiao.com",
     "m.toutiao.com",
     "lofter.com",
+    "tv.cctv.com",
+    "tv.cctv.cn",
   ];
   const t = text.toLowerCase();
   return supported.some((d) => t.includes(d));
@@ -188,6 +190,11 @@ export function detectPlatform(text: string): VideoPlatformKey | null {
   )
     return "toutiao";
   if (lower.includes("lofter.com")) return "lofter";
+  if (
+    lower.includes("tv.cctv.com") ||
+    lower.includes("tv.cctv.cn")
+  )
+    return "cctv";
 
   return null;
 }

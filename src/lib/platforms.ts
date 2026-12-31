@@ -35,6 +35,7 @@ export const PLATFORMS = {
   ZHIHU: "zhihu", // 知乎
   TOUTIAO: "toutiao", // 今日头条
   LOFTER: "lofter", // 网易 LOFTER
+  CCTV: "cctv", // 央视
 } as const;
 
 type PlatformKey = (typeof PLATFORMS)[keyof typeof PLATFORMS];
@@ -260,6 +261,13 @@ export const PLATFORM_INFO: Record<PlatformKey, PlatformInfoEntry> = {
     shortDomains: [],
     supportsIdParse: false,
   },
+  [PLATFORMS.CCTV]: {
+    name: "央视",
+    nameEn: "CCTV",
+    domains: ["tv.cctv.com", "tv.cctv.cn"],
+    shortDomains: [],
+    supportsIdParse: false,
+  },
 };
 
 // 从 URL 识别平台
@@ -361,6 +369,9 @@ export const ALL_DOMAINS: string[] = [
   "adshare.toutiao.com",
   // 网易 LOFTER
   "lofter.com",
+  // 央视
+  "tv.cctv.com",
+  "tv.cctv.cn",
   // 短链接域名
   "v.douyin.com",
   "v.kuaishou.com",

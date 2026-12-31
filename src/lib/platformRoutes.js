@@ -40,6 +40,7 @@ export const platformRoutes = {
   zhihu: () => import("@/lib/parsers/zhihu"),
   toutiao: () => import("@/lib/parsers/toutiao"),
   lofter: () => import("@/lib/parsers/lofter"),
+  cctv: () => import("@/lib/parsers/cctv"),
 };
 
 /** 平台 key → 解析函数（动态加载 lib/parsers 模块的默认导出） */

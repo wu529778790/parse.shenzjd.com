@@ -190,6 +190,12 @@ export const VIDEO_PLATFORMS = {
     color: "#4c9a2a",
     gradient: "from-[#4c9a2a] to-[#2e7d32]",
   },
+  cctv: {
+    name: "央视",
+    emoji: "📺",
+    color: "#1a3c8f",
+    gradient: "from-[#1a3c8f] to-[#3f6fd8]",
+  },
 } as const;
 
 export type VideoPlatformKey = keyof typeof VIDEO_PLATFORMS;
