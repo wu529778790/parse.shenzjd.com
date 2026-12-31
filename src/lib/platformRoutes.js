@@ -46,6 +46,15 @@ export const platformRoutes = {
   qqmusic: () => import("@/lib/parsers/qqmusic"),
   netease: () => import("@/lib/parsers/netease"),
   kugou: () => import("@/lib/parsers/kugou"),
+  doubao: () => import("@/lib/parsers/doubao"),
+  jimeng: () => import("@/lib/parsers/jimeng"),
+  kling: () => import("@/lib/parsers/kling"),
+  hailuo: () => import("@/lib/parsers/hailuo"),
+  qianwen: () => import("@/lib/parsers/qianwen"),
+  yuanbao: () => import("@/lib/parsers/yuanbao"),
+  xinghui: () => import("@/lib/parsers/xinghui"),
+  xiaoyunque: () => import("@/lib/parsers/xiaoyunque"),
+  quarkai: () => import("@/lib/parsers/quarkai"),
 };
 
 /** 平台 key → 解析函数（动态加载 lib/parsers 模块的默认导出） */

@@ -54,4 +54,13 @@ export const BLOCKED_PLATFORM_ROUTES: Record<
   qqmusic: { name: "QQ音乐", hosts: ["y.qq.com"] },
   netease: { name: "网易云音乐", hosts: ["music.163.com", "163cn.tv"] },
   kugou: { name: "酷狗音乐", hosts: ["kugou.com"] },
+  doubao: { name: "豆包", hosts: ["doubao.com", "doubaocdn.com"] },
+  jimeng: { name: "即梦AI", hosts: ["jimeng.jianying.com"] },
+  kling: { name: "可灵AI", hosts: ["klingai.com", "klingai-share.kuaishou.com"] },
+  hailuo: { name: "海螺AI", hosts: ["hailuoai.com", "hailuoai.video"] },
+  qianwen: { name: "通义千问", hosts: ["qianwen.com", "qianwen.my.cn"] },
+  yuanbao: { name: "腾讯元宝", hosts: ["yuanbao.tencent.com", "yb.tencent.com"] },
+  xinghui: { name: "星绘AI", hosts: ["butterflyai.cn"] },
+  xiaoyunque: { name: "小云雀AI", hosts: ["xiaoyunque.jianying.com", "xyq.jianying.com"] },
+  quarkai: { name: "夸克AI", hosts: ["quark.cn"] },
 };

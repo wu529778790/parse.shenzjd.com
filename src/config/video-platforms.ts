@@ -226,6 +226,60 @@ export const VIDEO_PLATFORMS = {
     color: "#2ca6e0",
     gradient: "from-[#2ca6e0] to-[#1a7fb3]",
   },
+  doubao: {
+    name: "豆包",
+    emoji: "🫘",
+    color: "#4d6bfe",
+    gradient: "from-[#4d6bfe] to-[#7c8cff]",
+  },
+  jimeng: {
+    name: "即梦AI",
+    emoji: "🖼️",
+    color: "#6c5ce7",
+    gradient: "from-[#6c5ce7] to-[#a29bfe]",
+  },
+  kling: {
+    name: "可灵AI",
+    emoji: "🎬",
+    color: "#111827",
+    gradient: "from-[#111827] to-[#374151]",
+  },
+  hailuo: {
+    name: "海螺AI",
+    emoji: "🐚",
+    color: "#2d8cf0",
+    gradient: "from-[#2d8cf0] to-[#5cadff]",
+  },
+  qianwen: {
+    name: "通义千问",
+    emoji: "✨",
+    color: "#615ced",
+    gradient: "from-[#615ced] to-[#8b7cf8]",
+  },
+  yuanbao: {
+    name: "腾讯元宝",
+    emoji: "💠",
+    color: "#0052d9",
+    gradient: "from-[#0052d9] to-[#3d7bff]",
+  },
+  xinghui: {
+    name: "星绘AI",
+    emoji: "⭐",
+    color: "#7c4dff",
+    gradient: "from-[#7c4dff] to-[#b388ff]",
+  },
+  xiaoyunque: {
+    name: "小云雀AI",
+    emoji: "🐦",
+    color: "#1fbf92",
+    gradient: "from-[#1fbf92] to-[#5ad8b0]",
+  },
+  quarkai: {
+    name: "夸克AI",
+    emoji: "🔍",
+    color: "#5a68ff",
+    gradient: "from-[#5a68ff] to-[#8f9aff]",
+  },
 } as const;
 
 export type VideoPlatformKey = keyof typeof VIDEO_PLATFORMS;

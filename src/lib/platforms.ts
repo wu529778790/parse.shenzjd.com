@@ -41,6 +41,15 @@ export const PLATFORMS = {
   QQMUSIC: "qqmusic", // QQ 音乐
   NETEASE: "netease", // 网易云音乐
   KUGOU: "kugou", // 酷狗音乐
+  DOUBAO: "doubao", // 豆包
+  JIMENG: "jimeng", // 即梦AI
+  KLING: "kling", // 可灵AI
+  HAILUO: "hailuo", // 海螺AI
+  QIANWEN: "qianwen", // 通义千问
+  YUANBAO: "yuanbao", // 腾讯元宝
+  XINGHUI: "xinghui", // 星绘AI
+  XIAOYUNQUE: "xiaoyunque", // 小云雀AI
+  QUARKAI: "quarkai", // 夸克AI
 } as const;
 
 type PlatformKey = (typeof PLATFORMS)[keyof typeof PLATFORMS];
@@ -308,6 +317,69 @@ export const PLATFORM_INFO: Record<PlatformKey, PlatformInfoEntry> = {
     shortDomains: ["t1.kugou.com"],
     supportsIdParse: false,
   },
+  [PLATFORMS.DOUBAO]: {
+    name: "豆包",
+    nameEn: "Doubao",
+    domains: ["doubao.com", "doubaocdn.com"],
+    shortDomains: ["aka.doubaocdn.com"],
+    supportsIdParse: false,
+  },
+  [PLATFORMS.JIMENG]: {
+    name: "即梦AI",
+    nameEn: "Jimeng",
+    domains: ["jimeng.jianying.com"],
+    shortDomains: [],
+    supportsIdParse: false,
+  },
+  [PLATFORMS.KLING]: {
+    name: "可灵AI",
+    nameEn: "Kling",
+    domains: ["klingai.com", "klingai-share.kuaishou.com"],
+    shortDomains: [],
+    supportsIdParse: false,
+  },
+  [PLATFORMS.HAILUO]: {
+    name: "海螺AI",
+    nameEn: "Hailuo",
+    domains: ["hailuoai.com", "hailuoai.video"],
+    shortDomains: [],
+    supportsIdParse: false,
+  },
+  [PLATFORMS.QIANWEN]: {
+    name: "通义千问",
+    nameEn: "Qianwen",
+    domains: ["qianwen.com", "qianwen.my.cn"],
+    shortDomains: [],
+    supportsIdParse: false,
+  },
+  [PLATFORMS.YUANBAO]: {
+    name: "腾讯元宝",
+    nameEn: "Yuanbao",
+    domains: ["yuanbao.tencent.com", "yb.tencent.com"],
+    shortDomains: ["yb.tencent.com"],
+    supportsIdParse: false,
+  },
+  [PLATFORMS.XINGHUI]: {
+    name: "星绘AI",
+    nameEn: "Xinghui",
+    domains: ["butterflyai.cn"],
+    shortDomains: [],
+    supportsIdParse: false,
+  },
+  [PLATFORMS.XIAOYUNQUE]: {
+    name: "小云雀AI",
+    nameEn: "Xiaoyunque",
+    domains: ["xiaoyunque.jianying.com", "xyq.jianying.com"],
+    shortDomains: [],
+    supportsIdParse: false,
+  },
+  [PLATFORMS.QUARKAI]: {
+    name: "夸克AI",
+    nameEn: "Quark AI",
+    domains: ["quark.cn"],
+    shortDomains: [],
+    supportsIdParse: false,
+  },
 };
 
 // 从 URL 识别平台
@@ -424,6 +496,23 @@ export const ALL_DOMAINS: string[] = [
   "163cn.tv",
   "kugou.com",
   "t1.kugou.com",
+  // AI 生成内容平台
+  "doubao.com",
+  "doubaocdn.com",
+  "aka.doubaocdn.com",
+  "jimeng.jianying.com",
+  "klingai.com",
+  "klingai-share.kuaishou.com",
+  "hailuoai.com",
+  "hailuoai.video",
+  "qianwen.com",
+  "qianwen.my.cn",
+  "yuanbao.tencent.com",
+  "yb.tencent.com",
+  "butterflyai.cn",
+  "xiaoyunque.jianying.com",
+  "xyq.jianying.com",
+  "quark.cn",
   // 短链接域名
   "v.douyin.com",
   "v.kuaishou.com",

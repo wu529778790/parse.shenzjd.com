@@ -97,6 +97,20 @@ export function hasValidVideoUrl(text: string): boolean {
     "music.163.com",
     "163cn.tv",
     "kugou.com",
+    "doubao.com",
+    "aka.doubaocdn.com",
+    "jimeng.jianying.com",
+    "klingai.com",
+    "hailuoai.com",
+    "hailuoai.video",
+    "qianwen.com",
+    "qianwen.my.cn",
+    "yb.tencent.com",
+    "yuanbao.tencent.com",
+    "butterflyai.cn",
+    "xiaoyunque.jianying.com",
+    "xyq.jianying.com",
+    "quark.cn",
     "toutiao.com",
     "m.toutiao.com",
     "lofter.com",
@@ -197,6 +211,24 @@ export function detectPlatform(text: string): VideoPlatformKey | null {
   if (lower.includes("music.163.com") || lower.includes("163cn.tv") || lower.includes("fn.music.163.com"))
     return "netease";
   if (lower.includes("kugou.com")) return "kugou";
+  if (
+    lower.includes("doubao.com") ||
+    lower.includes("doubaocdn.com")
+  )
+    return "doubao";
+  if (lower.includes("jimeng.jianying.com")) return "jimeng";
+  if (lower.includes("klingai.com") || lower.includes("klingai-share.kuaishou.com"))
+    return "kling";
+  if (lower.includes("hailuoai.com") || lower.includes("hailuoai.video"))
+    return "hailuo";
+  if (lower.includes("qianwen.com") || lower.includes("qianwen.my.cn"))
+    return "qianwen";
+  if (lower.includes("yuanbao.tencent.com") || lower.includes("yb.tencent.com"))
+    return "yuanbao";
+  if (lower.includes("butterflyai.cn")) return "xinghui";
+  if (lower.includes("xiaoyunque.jianying.com") || lower.includes("xyq.jianying.com"))
+    return "xiaoyunque";
+  if (lower.includes("quark.cn")) return "quarkai";
   if (lower.includes("zhuanlan.zhihu.com") || lower.includes("zhihu.com"))
     return "zhihu";
   if (
