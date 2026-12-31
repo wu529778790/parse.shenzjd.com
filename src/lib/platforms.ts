@@ -32,6 +32,7 @@ export const PLATFORMS = {
   QSMUSIC: "qsmusic", // 汽水音乐
   DEWU: "dewu", // 得物
   WEIXINMP: "weixinmp", // 微信公众号
+  ZHIHU: "zhihu", // 知乎
 } as const;
 
 type PlatformKey = (typeof PLATFORMS)[keyof typeof PLATFORMS];
@@ -236,6 +237,13 @@ export const PLATFORM_INFO: Record<PlatformKey, PlatformInfoEntry> = {
     shortDomains: [],
     supportsIdParse: false,
   },
+  [PLATFORMS.ZHIHU]: {
+    name: "知乎",
+    nameEn: "Zhihu",
+    domains: ["zhihu.com", "zhuanlan.zhihu.com"],
+    shortDomains: [],
+    supportsIdParse: false,
+  },
 };
 
 // 从 URL 识别平台
@@ -329,6 +337,8 @@ export const ALL_DOMAINS: string[] = [
   "dw4.co",
   // 微信公众号
   "mp.weixin.qq.com",
+  // 知乎
+  "zhihu.com",
   // 短链接域名
   "v.douyin.com",
   "v.kuaishou.com",

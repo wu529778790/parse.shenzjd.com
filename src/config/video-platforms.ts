@@ -172,6 +172,12 @@ export const VIDEO_PLATFORMS = {
     color: "#07c160",
     gradient: "from-[#07c160] to-[#06ad56]",
   },
+  zhihu: {
+    name: "知乎",
+    emoji: "知",
+    color: "#0084ff",
+    gradient: "from-[#0084ff] to-[#0068d6]",
+  },
 } as const;
 
 export type VideoPlatformKey = keyof typeof VIDEO_PLATFORMS;
