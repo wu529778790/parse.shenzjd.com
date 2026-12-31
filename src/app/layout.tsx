@@ -103,6 +103,13 @@ export default function RootLayout({
           src="https://unpkg.com/@wu529778790/floating-qr@latest/dist/floating-qr.wc.js"
           defer
         />
+        {/* 左侧悬浮广告浮窗：@wu529778790/floating-ad Web Component 版
+            一行 <script> 引入，不写标签即自动注入左侧垂直居中浮窗（默认桌面 150 / 移动 140，
+            关闭持久化），广告素材在组件源码 src/defaults.ts 统一维护，改一处全站生效 */}
+        <script
+          src="https://unpkg.com/@wu529778790/floating-ad@latest/dist/floating-ad.wc.js"
+          defer
+        />
         {/* 顶部导航 + 头像浮窗：@wu529778790/site-navbar Web Component 版
             一条 JS 引入，组件内部自动加载并初始化 wx-auth-sdk（静默校验登录态），
             无需手动引 SDK、无需写 WxAuth.init()。body 顶部放一个 <site-navbar> 标签即出现整条导航。
