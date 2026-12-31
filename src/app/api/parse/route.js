@@ -28,6 +28,10 @@ import { isBlockedText } from "@/lib/blockedPlatforms";
 import { public17Parse } from "@/lib/douyinFallback";
 import { getPlatformParser } from "@/lib/platformRoutes";
 import { honeypotResponse } from "@/lib/honeypot";
+import {
+  getCookieGateError,
+  COOKIE_REQUIRED_PLATFORMS,
+} from "@/lib/cookieRequiredPlatforms";
 import { verifyDirectUrl } from "@/lib/verifyUrl";
 import {
   getNegativeCache,
@@ -84,6 +88,14 @@ async function unifiedParser(input, options = {}) {
       }
 
       logger.log(`识别到平台: ${platform} (${getPlatformName(platform)})`);
+
+      // Cookie 依赖平台闸门：env 未配置齐全时直接拒绝（在负缓存之前，
+      // 保证配置变更即时生效，不被 5 分钟负缓存挡住）
+      const cookieGateError = getCookieGateError(platform);
+      if (cookieGateError) {
+        logger.log(`Cookie 闸门拦截: ${platform}（未配置 ${COOKIE_REQUIRED_PLATFORMS[platform]?.envKeys.join(",")}）`);
+        return cookieGateError;
+      }
 
       // 确定性失败的短期负缓存：同一条链接短时间内反复解析直接返回上次结论
       const negativeHit = getNegativeCache(input);

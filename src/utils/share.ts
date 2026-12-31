@@ -218,8 +218,13 @@ export function detectPlatform(text: string): VideoPlatformKey | null {
   )
     return "dewu";
   if (lower.includes("mp.weixin.qq.com")) return "weixinmp";
-  if (lower.includes("weixin.qq.com/sph/") || lower.includes("channels.weixin.qq.com"))
-    return "finder";
+  // 视频号/拼多多为 Cookie 依赖平台（lib/cookieRequiredPlatforms.ts），默认隐藏：
+  // 识别到也不返回平台 key，让用户走「无法识别」的通用文案而非具体平台失败
+  if (
+    lower.includes("weixin.qq.com/sph/") ||
+    lower.includes("channels.weixin.qq.com")
+  )
+    return null;
   if (lower.includes("yangshipin.cn") || lower.includes("yspapp.cn"))
     return "yangshipin";
   if (lower.includes("y.qq.com")) return "qqmusic";
@@ -246,8 +251,9 @@ export function detectPlatform(text: string): VideoPlatformKey | null {
   if (lower.includes("quark.cn")) return "quarkai";
   if (lower.includes("goofish.com") || lower.includes("e.tb.cn") || lower.includes("m.tb.cn") || lower.includes("item.taobao.com"))
     return "xianyu";
+  // 拼多多为 Cookie 依赖平台（lib/cookieRequiredPlatforms.ts），默认隐藏
   if (lower.includes("pinduoduo.com") || lower.includes("yangkeduo.com"))
-    return "pinduoduo";
+    return null;
   if (lower.includes("soulapp.cn") || lower.includes("soulsmile.cn"))
     return "soul";
   if (lower.includes("pd.qq.com")) return "tencentchannel";

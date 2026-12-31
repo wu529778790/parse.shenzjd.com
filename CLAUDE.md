@@ -74,6 +74,9 @@ Configure in `.env` for full functionality:
 - `WEIBO_COOKIE` — Weibo parsing
 - `TURSO_DB_URL`, `TURSO_AUTH_TOKEN` — Turso (libsql) database for parse analytics; when unset, analytics is silently disabled
 - `BILIBILI_RELAY_URL`, `BILIBILI_RELAY_TOKEN` — 国内中继（广州轻量云，直通协议），B站与快手共用；`KUAISHOU_RELAY_URL` / `KUAISHOU_RELAY_TOKEN` 可单独覆盖快手出口
+- `YUANBAO_COOKIE` / `PINDUODUO_COOKIE` — Cookie-gated platforms (`finder` 视频号 / `pinduoduo`). Both are hard-gated by `src/lib/cookieRequiredPlatforms.ts`: without the env var, `/api/parse` rejects the platform with a clear "暂未开放" message before any parse work, the engines endpoint skips it, and the frontend hides it (`HIDDEN_PLATFORM_KEYS` in `src/config/video-platforms.ts` — remove the key there and rebuild to re-show). Setting the env re-enables parsing with no code change. Use throwaway accounts: parsing happens with the account's login identity from a datacenter IP, which is exactly the profile platform risk control flags.
+- `DOUBAO_COOKIE` (optional) — 豆包 original-quality channel; without it the parser degrades to the public share API (watermarked preview), so doubao stays enabled cookie-free
+- `ZHIHU_COOKIE` (optional) — 知乎 anti-risk-control login state; anonymous parsing works normally, cookie only helps on datacenter IPs (HTTP 403 / error 40362)
 - `STATS_API_KEY` — Bearer key protecting `GET /api/stats`; when unset, the stats endpoint returns 403
 - `RATE_LIMIT_PARSE_BURST` / `_PER_MIN` / `_PER_HOUR` (10 / 30 / 300), `RATE_LIMIT_IMAGE_BURST` / `_PER_MIN` (60 / 120), `RATE_LIMIT_VIDEO_BURST` / `_PER_MIN` (60 / 180), `RATE_LIMIT_BLOCKED_BURST` / `_PER_MIN` (15 / 30) — per-source-IP limits applied in the middleware; in-memory, per process
 - `TRUSTED_PROXY_HOPS` (2) — how many proxies append a hop to `X-Forwarded-For` in front of the app (EdgeOne + OpenResty); decides which hop is the real client

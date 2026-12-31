@@ -1,6 +1,7 @@
 import { PLATFORM_INFO } from "@/lib/platforms";
 import { platformRoutes, getPlatformParser } from "@/lib/platformRoutes";
 import { getCorsHeaders } from "@/lib/api-utils";
+import { getCookieGateError } from "@/lib/cookieRequiredPlatforms";
 
 export const runtime = "nodejs";
 
@@ -15,6 +16,8 @@ export async function GET(request) {
   const engines = [];
 
   for (const [platform, loader] of Object.entries(platformRoutes)) {
+    // Cookie 依赖平台未配置凭证时整体关闭，不出现在体检结果里
+    if (getCookieGateError(platform)) continue;
     const info = PLATFORM_INFO[platform];
     const entry = {
       platform,

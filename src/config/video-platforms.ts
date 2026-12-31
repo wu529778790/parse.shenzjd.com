@@ -337,3 +337,18 @@ export const VIDEO_PLATFORMS = {
 } as const;
 
 export type VideoPlatformKey = keyof typeof VIDEO_PLATFORMS;
+
+/**
+ * 默认隐藏的平台（Cookie 依赖，见 lib/cookieRequiredPlatforms.ts）。
+ * 服务端闸门按 env 动态放行；前端是静态构建读不到服务端 env，
+ * 因此展示层（首页平台列表/sitemap//platform/[key]/middleware）统一
+ * 用 ENABLED_VIDEO_PLATFORMS 过滤。服务端配好对应 Cookie 后，
+ * 从这里移除 key 并重新构建即可恢复展示。
+ */
+export const HIDDEN_PLATFORM_KEYS: readonly string[] = ["finder", "pinduoduo"];
+
+export const ENABLED_VIDEO_PLATFORMS = Object.fromEntries(
+  Object.entries(VIDEO_PLATFORMS).filter(
+    ([key]) => !HIDDEN_PLATFORM_KEYS.includes(key)
+  )
+) as unknown as typeof VIDEO_PLATFORMS;

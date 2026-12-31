@@ -14,11 +14,14 @@ import {
   GenericParsedVideo,
 } from "@/components/videos";
 import { ApiResponse } from "@/types/api";
-import { VIDEO_PLATFORMS, type VideoPlatformKey } from "@/config/video-platforms";
+import {
+  ENABLED_VIDEO_PLATFORMS,
+  type VideoPlatformKey,
+} from "@/config/video-platforms";
 import { siteConfig } from "@/config/site";
 
 // 平台名称单一数据源：从配置读取，避免与代码脱节（之前 README/SEO 只列了 7 个，实际 24 个）
-const PLATFORM_NAMES = Object.values(VIDEO_PLATFORMS).map((p) => p.name);
+const PLATFORM_NAMES = Object.values(ENABLED_VIDEO_PLATFORMS).map((p) => p.name);
 
 const STEPS = [
   {
@@ -173,7 +176,7 @@ export default function Home() {
               <span className="truncate">自动识别</span>
             </button>
 
-            {Object.entries(VIDEO_PLATFORMS).map(([key, p]) => {
+            {Object.entries(ENABLED_VIDEO_PLATFORMS).map(([key, p]) => {
               const k = key as VideoPlatformKey;
               const active = activePlatform === k;
               // 网格内用短名，避免超长名换行/截断（X (Twitter) → X）

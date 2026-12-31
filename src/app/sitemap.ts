@@ -1,10 +1,10 @@
 import type { MetadataRoute } from "next";
 import { siteConfig } from "@/config/site";
-import { VIDEO_PLATFORMS } from "@/config/video-platforms";
+import { ENABLED_VIDEO_PLATFORMS } from "@/config/video-platforms";
 
 export default function sitemap(): MetadataRoute.Sitemap {
   const platformPages: MetadataRoute.Sitemap = Object.keys(
-    VIDEO_PLATFORMS
+    ENABLED_VIDEO_PLATFORMS
   ).map((key) => ({
     url: `${siteConfig.url}/platform/${key}`,
     lastModified: new Date(),

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { VIDEO_PLATFORMS } from "@/config/video-platforms";
+import { ENABLED_VIDEO_PLATFORMS } from "@/config/video-platforms";
 import { getPlatformSeo } from "@/config/seo-platforms";
 import { siteConfig } from "@/config/site";
 
@@ -9,7 +9,7 @@ import { siteConfig } from "@/config/site";
 export const dynamicParams = false;
 
 export function generateStaticParams() {
-  return Object.keys(VIDEO_PLATFORMS).map((key) => ({ key }));
+  return Object.keys(ENABLED_VIDEO_PLATFORMS).map((key) => ({ key }));
 }
 
 export async function generateMetadata({
@@ -18,7 +18,8 @@ export async function generateMetadata({
   params: Promise<{ key: string }>;
 }): Promise<Metadata> {
   const { key } = await params;
-  const platform = VIDEO_PLATFORMS[key as keyof typeof VIDEO_PLATFORMS];
+  const platform =
+    ENABLED_VIDEO_PLATFORMS[key as keyof typeof ENABLED_VIDEO_PLATFORMS];
   const seo = getPlatformSeo(key);
   if (!platform || !seo) return {};
 
@@ -58,11 +59,12 @@ export default async function PlatformPage({
   params: Promise<{ key: string }>;
 }) {
   const { key } = await params;
-  const platform = VIDEO_PLATFORMS[key as keyof typeof VIDEO_PLATFORMS];
+  const platform =
+    ENABLED_VIDEO_PLATFORMS[key as keyof typeof ENABLED_VIDEO_PLATFORMS];
   const seo = getPlatformSeo(key);
   if (!platform || !seo) notFound();
 
-  const otherPlatforms = Object.entries(VIDEO_PLATFORMS).filter(
+  const otherPlatforms = Object.entries(ENABLED_VIDEO_PLATFORMS).filter(
     ([k]) => k !== key
   );
 

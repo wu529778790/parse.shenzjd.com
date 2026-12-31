@@ -21,7 +21,10 @@
  */
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
-import { VIDEO_PLATFORMS } from "@/config/video-platforms";
+import {
+  VIDEO_PLATFORMS,
+  HIDDEN_PLATFORM_KEYS,
+} from "@/config/video-platforms";
 import { BLOCKED_PLATFORM_ROUTES } from "@/lib/blocked-platform-routes";
 import {
   checkApiRateLimit,
@@ -35,7 +38,12 @@ import {
 import { honeypotResponse } from "@/lib/honeypot";
 import { normalizeResult } from "@/lib/normalize-result";
 
-const VALID_PLATFORM_KEYS = new Set<string>(Object.keys(VIDEO_PLATFORMS));
+// 隐藏平台（Cookie 依赖，lib/cookieRequiredPlatforms.ts）的 /platform/<key> 页一并 404
+const VALID_PLATFORM_KEYS = new Set<string>(
+  Object.keys(VIDEO_PLATFORMS).filter(
+    (key) => !HIDDEN_PLATFORM_KEYS.includes(key)
+  )
+);
 
 /** 走限频的对外接口（名字即 API_RATE_LIMITS 的键） */
 const RATE_LIMITED_API_ROUTES = new Set(["parse", "image", "video-proxy"]);
