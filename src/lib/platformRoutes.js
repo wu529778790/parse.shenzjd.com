@@ -39,6 +39,7 @@ export const platformRoutes = {
   weixinmp: () => import("@/lib/parsers/weixinmp"),
   zhihu: () => import("@/lib/parsers/zhihu"),
   toutiao: () => import("@/lib/parsers/toutiao"),
+  lofter: () => import("@/lib/parsers/lofter"),
 };
 
 /** 平台 key → 解析函数（动态加载 lib/parsers 模块的默认导出） */

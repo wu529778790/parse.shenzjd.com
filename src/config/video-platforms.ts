@@ -184,6 +184,12 @@ export const VIDEO_PLATFORMS = {
     color: "#ff0000",
     gradient: "from-[#ff0000] to-[#ff4d4d]",
   },
+  lofter: {
+    name: "LOFTER",
+    emoji: "🎨",
+    color: "#4c9a2a",
+    gradient: "from-[#4c9a2a] to-[#2e7d32]",
+  },
 } as const;
 
 export type VideoPlatformKey = keyof typeof VIDEO_PLATFORMS;

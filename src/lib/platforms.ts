@@ -34,6 +34,7 @@ export const PLATFORMS = {
   WEIXINMP: "weixinmp", // 微信公众号
   ZHIHU: "zhihu", // 知乎
   TOUTIAO: "toutiao", // 今日头条
+  LOFTER: "lofter", // 网易 LOFTER
 } as const;
 
 type PlatformKey = (typeof PLATFORMS)[keyof typeof PLATFORMS];
@@ -252,6 +253,13 @@ export const PLATFORM_INFO: Record<PlatformKey, PlatformInfoEntry> = {
     shortDomains: ["m.toutiao.com", "adshare.toutiao.com"],
     supportsIdParse: true,
   },
+  [PLATFORMS.LOFTER]: {
+    name: "网易LOFTER",
+    nameEn: "LOFTER",
+    domains: ["lofter.com"],
+    shortDomains: [],
+    supportsIdParse: false,
+  },
 };
 
 // 从 URL 识别平台
@@ -351,6 +359,8 @@ export const ALL_DOMAINS: string[] = [
   "toutiao.com",
   "m.toutiao.com",
   "adshare.toutiao.com",
+  // 网易 LOFTER
+  "lofter.com",
   // 短链接域名
   "v.douyin.com",
   "v.kuaishou.com",

@@ -47,4 +47,5 @@ export const BLOCKED_PLATFORM_ROUTES: Record<
   weixinmp: { name: "微信公众号", hosts: ["mp.weixin.qq.com"] },
   zhihu: { name: "知乎", hosts: ["zhihu.com"] },
   toutiao: { name: "今日头条", hosts: ["toutiao.com"] },
+  lofter: { name: "网易LOFTER", hosts: ["lofter.com"] },
 };
