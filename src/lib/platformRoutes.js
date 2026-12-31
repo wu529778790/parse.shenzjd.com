@@ -36,6 +36,7 @@ export const platformRoutes = {
   tiktok: () => import("@/lib/parsers/tiktok"),
   qsmusic: () => import("@/lib/parsers/qsmusic"),
   dewu: () => import("@/lib/parsers/dewu"),
+  weixinmp: () => import("@/lib/parsers/weixinmp"),
 };
 
 /** 平台 key → 解析函数（动态加载 lib/parsers 模块的默认导出） */

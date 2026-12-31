@@ -166,6 +166,12 @@ export const VIDEO_PLATFORMS = {
     color: "#1ec7a0",
     gradient: "from-[#1ec7a0] to-[#0b8065]",
   },
+  weixinmp: {
+    name: "微信公众号",
+    emoji: "💬",
+    color: "#07c160",
+    gradient: "from-[#07c160] to-[#06ad56]",
+  },
 } as const;
 
 export type VideoPlatformKey = keyof typeof VIDEO_PLATFORMS;

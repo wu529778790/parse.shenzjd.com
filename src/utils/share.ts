@@ -87,6 +87,7 @@ export function hasValidVideoUrl(text: string): boolean {
     "dewu.com",
     "dw4.co",
     "poizon.com",
+    "mp.weixin.qq.com",
   ];
   const t = text.toLowerCase();
   return supported.some((d) => t.includes(d));
@@ -173,6 +174,7 @@ export function detectPlatform(text: string): VideoPlatformKey | null {
     lower.includes("poizon.com")
   )
     return "dewu";
+  if (lower.includes("mp.weixin.qq.com")) return "weixinmp";
 
   return null;
 }

@@ -31,6 +31,7 @@ export const PLATFORMS = {
   TIKTOK: "tiktok",
   QSMUSIC: "qsmusic", // 汽水音乐
   DEWU: "dewu", // 得物
+  WEIXINMP: "weixinmp", // 微信公众号
 } as const;
 
 type PlatformKey = (typeof PLATFORMS)[keyof typeof PLATFORMS];
@@ -228,6 +229,13 @@ export const PLATFORM_INFO: Record<PlatformKey, PlatformInfoEntry> = {
     shortDomains: ["dw4.co"],
     supportsIdParse: false,
   },
+  [PLATFORMS.WEIXINMP]: {
+    name: "微信公众号",
+    nameEn: "WeChat MP",
+    domains: ["mp.weixin.qq.com"],
+    shortDomains: [],
+    supportsIdParse: false,
+  },
 };
 
 // 从 URL 识别平台
@@ -319,6 +327,8 @@ export const ALL_DOMAINS: string[] = [
   "dewu.com",
   "poizon.com",
   "dw4.co",
+  // 微信公众号
+  "mp.weixin.qq.com",
   // 短链接域名
   "v.douyin.com",
   "v.kuaishou.com",
