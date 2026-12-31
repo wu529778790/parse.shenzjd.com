@@ -63,12 +63,24 @@ export function cleanUrl(raw) {
   return url.replace(/&amp;/g, "&");
 }
 
+/** HTML 实体解码（落地页改版后 JSON 藏在 data-fn-args 属性里，&quot; 形态） */
+function decodeHtmlEntities(s) {
+  return String(s || "")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&amp;/g, "&");
+}
+
 /**
  * 从落地页脚本提取 window._ROUTER_DATA JSON（括号配对防嵌套截断）。
+ * 2026-12 改版后变量可能无 window. 前缀（modern-inline 脚本），兼容两种书写。
  * 取不到返回 null。
  */
 export function extractRouterData(html) {
-  const idx = (html || "").indexOf("window._ROUTER_DATA");
+  let idx = (html || "").indexOf("window._ROUTER_DATA");
+  if (idx === -1) idx = (html || "").indexOf("_ROUTER_DATA =");
   if (idx === -1) return null;
   const start = html.indexOf("{", idx);
   if (start === -1) return null;
@@ -105,7 +117,29 @@ export function extractSeriesData(html) {
   const routerData = extractRouterData(html);
   const seriesData =
     routerData?.loaderData?.["video-animation-share_page"]?.pageData?.series_data;
-  return seriesData && typeof seriesData === "object" ? seriesData : null;
+  if (seriesData && typeof seriesData === "object") return seriesData;
+
+  // 2026-12 改版形态：数据移入 <script data-fn-args='["video-animation-share_page",
+  // "pageData", {...}]'> 属性（HTML 转义 JSON，_ROUTER_DATA 本体 pageData 为空）
+  for (const m of String(html || "").matchAll(/data-fn-args="([^"]+)"/g)) {
+    try {
+      const arr = JSON.parse(decodeHtmlEntities(m[1]));
+      if (
+        Array.isArray(arr) &&
+        (arr[0] === "video-animation-share_page" ||
+          arr[0] === "video-list-share-ssr_page") &&
+        arr[1] === "pageData" &&
+        arr[2] &&
+        typeof arr[2] === "object"
+      ) {
+        const sd = arr[2].series_data;
+        if (sd && typeof sd === "object") return sd;
+      }
+    } catch {
+      // 非目标属性或解析失败，继续
+    }
+  }
+  return null;
 }
 
 /** 解析 URL 查询串里内嵌的 JSON 参数（zlink/schemeParams/report_params） */
@@ -190,8 +224,21 @@ export function extractIds(urlStr, html = "") {
   }
 
   if (html && !(seriesId && chapterId)) {
+    // 落地页改版后 JSON 藏在 HTML 转义属性里（&quot; 形态），解码后再扫
+    const scanHtml = decodeHtmlEntities(html);
+    // URL 编码的 schemeParams（zlink 内嵌形态：schemeParams=%7B%22...%7D）
+    const encScheme = scanHtml.match(/schemeParams=(%7B[^"&\s]*%7D)/);
+    if (encScheme) {
+      const scheme = parseJsonParam(encScheme[1]);
+      if (scheme) {
+        const sid = String(scheme.video_id || scheme.video_series_id || "").trim();
+        if (!seriesId && isNumericId(sid)) seriesId = sid;
+        const vid = String(scheme.vid || scheme.share_toast_vid || "").trim();
+        if (!chapterId && isNumericId(vid)) chapterId = vid;
+      }
+    }
     // 落地页 _ROUTER_DATA 内的 schemeParams（扁平对象）
-    const schemeMatch = html.match(/"schemeParams"\s*:\s*(\{[^{}]*\})/);
+    const schemeMatch = scanHtml.match(/"schemeParams"\s*:\s*(\{[^{}]*\})/);
     if (schemeMatch) {
       const scheme = parseJsonParam(schemeMatch[1]);
       if (scheme) {
@@ -202,11 +249,11 @@ export function extractIds(urlStr, html = "") {
       }
     }
     if (!seriesId) {
-      const m = html.match(/"video_id"\s*:\s*"?(\d{4,30})"?/);
+      const m = scanHtml.match(/"video_id"\s*:\s*"?(\d{4,30})"?/);
       if (m) seriesId = m[1];
     }
     if (!chapterId) {
-      const m = html.match(/"used_chapter_id"\s*:\s*"?(\d{4,30})"?/);
+      const m = scanHtml.match(/"used_chapter_id"\s*:\s*"?(\d{4,30})"?/);
       if (m) chapterId = m[1];
     }
   }
