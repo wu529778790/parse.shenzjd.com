@@ -37,6 +37,7 @@ export const PLATFORMS = {
   LOFTER: "lofter", // 网易 LOFTER
   CCTV: "cctv", // 央视
   FINDER: "finder", // 微信视频号
+  YANGSHIPIN: "yangshipin", // 央视频
 } as const;
 
 type PlatformKey = (typeof PLATFORMS)[keyof typeof PLATFORMS];
@@ -276,6 +277,13 @@ export const PLATFORM_INFO: Record<PlatformKey, PlatformInfoEntry> = {
     shortDomains: ["weixin.qq.com"],
     supportsIdParse: false,
   },
+  [PLATFORMS.YANGSHIPIN]: {
+    name: "央视频",
+    nameEn: "Yangshipin",
+    domains: ["yangshipin.cn", "yspapp.cn"],
+    shortDomains: ["yspapp.cn"],
+    supportsIdParse: false,
+  },
 };
 
 // 从 URL 识别平台
@@ -383,6 +391,9 @@ export const ALL_DOMAINS: string[] = [
   // 微信视频号
   "weixin.qq.com",
   "channels.weixin.qq.com",
+  // 央视频
+  "yangshipin.cn",
+  "yspapp.cn",
   // 短链接域名
   "v.douyin.com",
   "v.kuaishou.com",

@@ -202,6 +202,12 @@ export const VIDEO_PLATFORMS = {
     color: "#fa9d3b",
     gradient: "from-[#fa9d3b] to-[#fa5d3b]",
   },
+  yangshipin: {
+    name: "央视频",
+    emoji: "🛰️",
+    color: "#c7a253",
+    gradient: "from-[#c7a253] to-[#9a7a2e]",
+  },
 } as const;
 
 export type VideoPlatformKey = keyof typeof VIDEO_PLATFORMS;

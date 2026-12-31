@@ -91,6 +91,8 @@ export function hasValidVideoUrl(text: string): boolean {
     "zhihu.com",
     "weixin.qq.com",
     "channels.weixin.qq.com",
+    "yangshipin.cn",
+    "yspapp.cn",
     "toutiao.com",
     "m.toutiao.com",
     "lofter.com",
@@ -183,6 +185,10 @@ export function detectPlatform(text: string): VideoPlatformKey | null {
   )
     return "dewu";
   if (lower.includes("mp.weixin.qq.com")) return "weixinmp";
+  if (lower.includes("weixin.qq.com/sph/") || lower.includes("channels.weixin.qq.com"))
+    return "finder";
+  if (lower.includes("yangshipin.cn") || lower.includes("yspapp.cn"))
+    return "yangshipin";
   if (lower.includes("zhuanlan.zhihu.com") || lower.includes("zhihu.com"))
     return "zhihu";
   if (
