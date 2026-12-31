@@ -238,9 +238,9 @@ const cases: ShareParseCase[] = [
     expectUrl: "https://github.com/wu529778790/parse.shenzjd.com",
   },
   {
-    name: "无效-微信链接（mp.weixin）",
+    name: "微信公众号文章链接（weixinmp 上线后受支持）",
     input: "https://mp.weixin.qq.com/s/abc123def456",
-    expectPlatform: null,
+    expectPlatform: "weixinmp",
     expectUrl: "https://mp.weixin.qq.com/s/abc123def456",
   },
   {
