@@ -178,6 +178,12 @@ export const VIDEO_PLATFORMS = {
     color: "#0084ff",
     gradient: "from-[#0084ff] to-[#0068d6]",
   },
+  toutiao: {
+    name: "今日头条",
+    emoji: "📰",
+    color: "#ff0000",
+    gradient: "from-[#ff0000] to-[#ff4d4d]",
+  },
 } as const;
 
 export type VideoPlatformKey = keyof typeof VIDEO_PLATFORMS;

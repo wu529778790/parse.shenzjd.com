@@ -89,6 +89,8 @@ export function hasValidVideoUrl(text: string): boolean {
     "poizon.com",
     "mp.weixin.qq.com",
     "zhihu.com",
+    "toutiao.com",
+    "m.toutiao.com",
   ];
   const t = text.toLowerCase();
   return supported.some((d) => t.includes(d));
@@ -178,6 +180,12 @@ export function detectPlatform(text: string): VideoPlatformKey | null {
   if (lower.includes("mp.weixin.qq.com")) return "weixinmp";
   if (lower.includes("zhuanlan.zhihu.com") || lower.includes("zhihu.com"))
     return "zhihu";
+  if (
+    lower.includes("m.toutiao.com") ||
+    lower.includes("adshare.toutiao.com") ||
+    lower.includes("toutiao.com")
+  )
+    return "toutiao";
 
   return null;
 }

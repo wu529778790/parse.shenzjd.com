@@ -33,6 +33,7 @@ export const PLATFORMS = {
   DEWU: "dewu", // 得物
   WEIXINMP: "weixinmp", // 微信公众号
   ZHIHU: "zhihu", // 知乎
+  TOUTIAO: "toutiao", // 今日头条
 } as const;
 
 type PlatformKey = (typeof PLATFORMS)[keyof typeof PLATFORMS];
@@ -244,6 +245,13 @@ export const PLATFORM_INFO: Record<PlatformKey, PlatformInfoEntry> = {
     shortDomains: [],
     supportsIdParse: false,
   },
+  [PLATFORMS.TOUTIAO]: {
+    name: "今日头条",
+    nameEn: "Toutiao",
+    domains: ["toutiao.com", "toutiaoimg.com"],
+    shortDomains: ["m.toutiao.com", "adshare.toutiao.com"],
+    supportsIdParse: true,
+  },
 };
 
 // 从 URL 识别平台
@@ -339,6 +347,10 @@ export const ALL_DOMAINS: string[] = [
   "mp.weixin.qq.com",
   // 知乎
   "zhihu.com",
+  // 今日头条
+  "toutiao.com",
+  "m.toutiao.com",
+  "adshare.toutiao.com",
   // 短链接域名
   "v.douyin.com",
   "v.kuaishou.com",
