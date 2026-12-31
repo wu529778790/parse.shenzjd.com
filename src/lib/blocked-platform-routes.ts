@@ -63,4 +63,13 @@ export const BLOCKED_PLATFORM_ROUTES: Record<
   xinghui: { name: "星绘AI", hosts: ["butterflyai.cn"] },
   xiaoyunque: { name: "小云雀AI", hosts: ["xiaoyunque.jianying.com", "xyq.jianying.com"] },
   quarkai: { name: "夸克AI", hosts: ["quark.cn"] },
+  xianyu: { name: "闲鱼", hosts: ["goofish.com", "tb.cn", "item.taobao.com"] },
+  pinduoduo: { name: "拼多多", hosts: ["pinduoduo.com", "yangkeduo.com"] },
+  soul: { name: "Soul", hosts: ["soulapp.cn", "soulsmile.cn"] },
+  tencentchannel: { name: "腾讯频道", hosts: ["pd.qq.com"] },
+  jianying: { name: "剪映", hosts: ["capcut.cn", "ulikecam.com"] },
+  kwaiying: { name: "快影", hosts: ["kwaiying.com", "gifshow.com"] },
+  peiyinxiu: { name: "配音秀", hosts: ["peiyinxiu.com"] },
+  songguo: { name: "松果时刻", hosts: ["pineconemoment.com"] },
+  fanqie: { name: "番茄/红果", hosts: ["novelquickapp.com", "changdunovel.com", "hongguoduanju.com", "hainanyuyue.com"] },
 };

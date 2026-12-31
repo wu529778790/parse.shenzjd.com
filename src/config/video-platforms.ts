@@ -280,6 +280,60 @@ export const VIDEO_PLATFORMS = {
     color: "#5a68ff",
     gradient: "from-[#5a68ff] to-[#8f9aff]",
   },
+  xianyu: {
+    name: "闲鱼",
+    emoji: "🐟",
+    color: "#ffe411",
+    gradient: "from-[#ffe411] to-[#ffd700]",
+  },
+  pinduoduo: {
+    name: "拼多多",
+    emoji: "🛒",
+    color: "#e22e1f",
+    gradient: "from-[#e22e1f] to-[#ff6b5a]",
+  },
+  soul: {
+    name: "Soul",
+    emoji: "👻",
+    color: "#3b4bce",
+    gradient: "from-[#3b4bce] to-[#6c7cff]",
+  },
+  tencentchannel: {
+    name: "腾讯频道",
+    emoji: "💬",
+    color: "#2b6cff",
+    gradient: "from-[#2b6cff] to-[#5f93ff]",
+  },
+  jianying: {
+    name: "剪映",
+    emoji: "✂️",
+    color: "#0aa2c0",
+    gradient: "from-[#0aa2c0] to-[#3ddcff]",
+  },
+  kwaiying: {
+    name: "快影",
+    emoji: "🎥",
+    color: "#ff7a00",
+    gradient: "from-[#ff7a00] to-[#ffa94d]",
+  },
+  peiyinxiu: {
+    name: "配音秀",
+    emoji: "🎙️",
+    color: "#8e44ad",
+    gradient: "from-[#8e44ad] to-[#bd6fe0]",
+  },
+  songguo: {
+    name: "松果时刻",
+    emoji: "🌰",
+    color: "#d97b29",
+    gradient: "from-[#d97b29] to-[#f2a55f]",
+  },
+  fanqie: {
+    name: "番茄/红果",
+    emoji: "🍅",
+    color: "#f04124",
+    gradient: "from-[#f04124] to-[#ff7a5c]",
+  },
 } as const;
 
 export type VideoPlatformKey = keyof typeof VIDEO_PLATFORMS;

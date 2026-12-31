@@ -55,6 +55,15 @@ export const platformRoutes = {
   xinghui: () => import("@/lib/parsers/xinghui"),
   xiaoyunque: () => import("@/lib/parsers/xiaoyunque"),
   quarkai: () => import("@/lib/parsers/quarkai"),
+  xianyu: () => import("@/lib/parsers/xianyu"),
+  pinduoduo: () => import("@/lib/parsers/pinduoduo"),
+  soul: () => import("@/lib/parsers/soul"),
+  tencentchannel: () => import("@/lib/parsers/tencentchannel"),
+  jianying: () => import("@/lib/parsers/jianying"),
+  kwaiying: () => import("@/lib/parsers/kwaiying"),
+  peiyinxiu: () => import("@/lib/parsers/peiyinxiu"),
+  songguo: () => import("@/lib/parsers/songguo"),
+  fanqie: () => import("@/lib/parsers/fanqie"),
 };
 
 /** 平台 key → 解析函数（动态加载 lib/parsers 模块的默认导出） */

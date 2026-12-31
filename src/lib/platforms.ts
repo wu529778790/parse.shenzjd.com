@@ -50,6 +50,15 @@ export const PLATFORMS = {
   XINGHUI: "xinghui", // 星绘AI
   XIAOYUNQUE: "xiaoyunque", // 小云雀AI
   QUARKAI: "quarkai", // 夸克AI
+  XIANYU: "xianyu", // 闲鱼
+  PINDUODUO: "pinduoduo", // 拼多多
+  SOUL: "soul", // Soul
+  TENCENTCHANNEL: "tencentchannel", // 腾讯频道
+  JIANYING: "jianying", // 剪映/CapCut
+  KWAIYING: "kwaiying", // 快影
+  PEIYINXIU: "peiyinxiu", // 配音秀
+  SONGGUO: "songguo", // 松果时刻
+  FANQIE: "fanqie", // 番茄小说/红果短剧
 } as const;
 
 type PlatformKey = (typeof PLATFORMS)[keyof typeof PLATFORMS];
@@ -380,6 +389,69 @@ export const PLATFORM_INFO: Record<PlatformKey, PlatformInfoEntry> = {
     shortDomains: [],
     supportsIdParse: false,
   },
+  [PLATFORMS.XIANYU]: {
+    name: "闲鱼",
+    nameEn: "Xianyu",
+    domains: ["goofish.com", "tb.cn", "item.taobao.com"],
+    shortDomains: ["e.tb.cn", "m.tb.cn"],
+    supportsIdParse: false,
+  },
+  [PLATFORMS.PINDUODUO]: {
+    name: "拼多多",
+    nameEn: "Pinduoduo",
+    domains: ["pinduoduo.com", "yangkeduo.com"],
+    shortDomains: [],
+    supportsIdParse: false,
+  },
+  [PLATFORMS.SOUL]: {
+    name: "Soul",
+    nameEn: "Soul",
+    domains: ["soulapp.cn", "soulsmile.cn"],
+    shortDomains: [],
+    supportsIdParse: false,
+  },
+  [PLATFORMS.TENCENTCHANNEL]: {
+    name: "腾讯频道",
+    nameEn: "Tencent Channel",
+    domains: ["pd.qq.com"],
+    shortDomains: ["pd.qq.com"],
+    supportsIdParse: false,
+  },
+  [PLATFORMS.JIANYING]: {
+    name: "剪映",
+    nameEn: "Jianying",
+    domains: ["capcut.cn", "ulikecam.com"],
+    shortDomains: [],
+    supportsIdParse: false,
+  },
+  [PLATFORMS.KWAIYING]: {
+    name: "快影",
+    nameEn: "Kwaiying",
+    domains: ["kwaiying.com", "gifshow.com"],
+    shortDomains: ["share.kwaiying.com"],
+    supportsIdParse: false,
+  },
+  [PLATFORMS.PEIYINXIU]: {
+    name: "配音秀",
+    nameEn: "Peiyinxiu",
+    domains: ["peiyinxiu.com"],
+    shortDomains: [],
+    supportsIdParse: false,
+  },
+  [PLATFORMS.SONGGUO]: {
+    name: "松果时刻",
+    nameEn: "Pinecone Moment",
+    domains: ["pineconemoment.com"],
+    shortDomains: ["m.pineconemoment.com"],
+    supportsIdParse: false,
+  },
+  [PLATFORMS.FANQIE]: {
+    name: "番茄/红果",
+    nameEn: "Fanqie",
+    domains: ["novelquickapp.com", "changdunovel.com", "hongguoduanju.com", "hainanyuyue.com"],
+    shortDomains: [],
+    supportsIdParse: false,
+  },
 };
 
 // 从 URL 识别平台
@@ -513,6 +585,26 @@ export const ALL_DOMAINS: string[] = [
   "xiaoyunque.jianying.com",
   "xyq.jianying.com",
   "quark.cn",
+  // 长尾平台
+  "goofish.com",
+  "e.tb.cn",
+  "m.tb.cn",
+  "item.taobao.com",
+  "pinduoduo.com",
+  "yangkeduo.com",
+  "soulapp.cn",
+  "soulsmile.cn",
+  "pd.qq.com",
+  "capcut.cn",
+  "ulikecam.com",
+  "kwaiying.com",
+  "gifshow.com",
+  "peiyinxiu.com",
+  "pineconemoment.com",
+  "novelquickapp.com",
+  "changdunovel.com",
+  "hongguoduanju.com",
+  "hainanyuyue.com",
   // 短链接域名
   "v.douyin.com",
   "v.kuaishou.com",

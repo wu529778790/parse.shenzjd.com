@@ -111,6 +111,21 @@ export function hasValidVideoUrl(text: string): boolean {
     "xiaoyunque.jianying.com",
     "xyq.jianying.com",
     "quark.cn",
+    "goofish.com",
+    "e.tb.cn",
+    "pinduoduo.com",
+    "yangkeduo.com",
+    "soulapp.cn",
+    "soulsmile.cn",
+    "pd.qq.com",
+    "capcut.cn",
+    "ulikecam.com",
+    "kwaiying.com",
+    "peiyinxiu.com",
+    "pineconemoment.com",
+    "novelquickapp.com",
+    "changdunovel.com",
+    "hongguoduanju.com",
     "toutiao.com",
     "m.toutiao.com",
     "lofter.com",
@@ -229,6 +244,26 @@ export function detectPlatform(text: string): VideoPlatformKey | null {
   if (lower.includes("xiaoyunque.jianying.com") || lower.includes("xyq.jianying.com"))
     return "xiaoyunque";
   if (lower.includes("quark.cn")) return "quarkai";
+  if (lower.includes("goofish.com") || lower.includes("e.tb.cn") || lower.includes("m.tb.cn") || lower.includes("item.taobao.com"))
+    return "xianyu";
+  if (lower.includes("pinduoduo.com") || lower.includes("yangkeduo.com"))
+    return "pinduoduo";
+  if (lower.includes("soulapp.cn") || lower.includes("soulsmile.cn"))
+    return "soul";
+  if (lower.includes("pd.qq.com")) return "tencentchannel";
+  if (lower.includes("capcut.cn") || lower.includes("ulikecam.com"))
+    return "jianying";
+  if (lower.includes("kwaiying.com") || lower.includes("share.kwaiying.com"))
+    return "kwaiying";
+  if (lower.includes("peiyinxiu.com")) return "peiyinxiu";
+  if (lower.includes("pineconemoment.com")) return "songguo";
+  if (
+    lower.includes("novelquickapp.com") ||
+    lower.includes("changdunovel.com") ||
+    lower.includes("hongguoduanju.com") ||
+    lower.includes("hainanyuyue.com")
+  )
+    return "fanqie";
   if (lower.includes("zhuanlan.zhihu.com") || lower.includes("zhihu.com"))
     return "zhihu";
   if (
