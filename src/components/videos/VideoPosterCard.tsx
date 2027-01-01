@@ -3,6 +3,7 @@ import React, { useState } from "react";
 import Image from "next/image";
 import { buildVideoProxyUrl, isDouyinVideoUrl } from "@/utils/videoProxy";
 import { useDouyinVideoUrl } from "@/hooks/useDouyinVideoUrl";
+import { useVideoProxySizeGuard } from "@/hooks/useVideoProxySizeGuard";
 
 /**
  * 统一视频展示卡片（简化版）：上方封面图 + 下方「播放视频 / 下载视频」两个链接。
@@ -110,6 +111,10 @@ export default function VideoPosterCard({
   const isDouyin = isDouyinVideoUrl(url);
   const { url: douyinUrl, checking: douyinChecking } = useDouyinVideoUrl(url);
   const playUrl = isDouyin ? douyinUrl : buildVideoProxyUrl(url);
+  // 服务端不代理超过体积上限的视频（默认 100MB）：探测到超限就把播放/下载换成提示，
+  // 而不是给用户一个报错的播放器（探测非阻塞，按钮不用等它）
+  const tooLarge = useVideoProxySizeGuard(isDouyin ? "" : url);
+  const blocked = Boolean(tooLarge);
 
   // 内嵌模式：点击封面/播放按钮切换为 <video> 播放器
   const handleInlinePlay = () => setPlaying(true);
@@ -119,11 +124,13 @@ export default function VideoPosterCard({
       {/* 封面图 / 内嵌播放器 */}
       {cover && !playing && (
         <a
-          href={inline ? undefined : playUrl}
-          target={inline ? undefined : "_blank"}
-          rel={inline ? undefined : "noopener noreferrer"}
-          onClick={inline ? handleInlinePlay : undefined}
-          className="group block rounded-2xl overflow-hidden bg-black cursor-pointer">
+          href={inline || blocked ? undefined : playUrl}
+          target={inline || blocked ? undefined : "_blank"}
+          rel={inline || blocked ? undefined : "noopener noreferrer"}
+          onClick={inline && !blocked ? handleInlinePlay : undefined}
+          className={`group block rounded-2xl overflow-hidden bg-black ${
+            blocked ? "cursor-default" : "cursor-pointer"
+          }`}>
           <div
             className={`relative w-full ${
               tall ? "aspect-[9/16] sm:aspect-video" : "aspect-video"
@@ -135,17 +142,19 @@ export default function VideoPosterCard({
               className="object-contain"
               unoptimized
             />
-            {/* 中心播放图标：提示用户可点击封面播放，hover 时轻微放大 */}
-            <div className="absolute inset-0 flex items-center justify-center bg-black/0 group-hover:bg-black/15 transition-colors duration-300">
-              <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-white/90 group-hover:bg-white text-black flex items-center justify-center shadow-lg transition-transform duration-300 group-hover:scale-110">
-                <svg
-                  className="w-7 h-7 sm:w-9 sm:h-9 ml-1"
-                  fill="currentColor"
-                  viewBox="0 0 24 24">
-                  <path d="M8 5v14l11-7z" />
-                </svg>
+            {/* 中心播放图标：提示用户可点击封面播放，hover 时轻微放大（超限时隐藏） */}
+            {!blocked && (
+              <div className="absolute inset-0 flex items-center justify-center bg-black/0 group-hover:bg-black/15 transition-colors duration-300">
+                <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-white/90 group-hover:bg-white text-black flex items-center justify-center shadow-lg transition-transform duration-300 group-hover:scale-110">
+                  <svg
+                    className="w-7 h-7 sm:w-9 sm:h-9 ml-1"
+                    fill="currentColor"
+                    viewBox="0 0 24 24">
+                    <path d="M8 5v14l11-7z" />
+                  </svg>
+                </div>
               </div>
-            </div>
+            )}
           </div>
         </a>
       )}
@@ -167,7 +176,16 @@ export default function VideoPosterCard({
 
       {/* 操作按钮：播放 / 下载（内嵌模式下封面点击即可播放，只保留下载按钮） */}
       <div className="flex flex-col sm:flex-row gap-3">
-        {showPlay && !inline && (
+        {/* 超过代理体积上限：不给播放/下载入口，只留说明 */}
+        {blocked && (
+          <div
+            role="status"
+            className="px-4 py-3 rounded-xl border border-border-subtle bg-glass-2 text-sm text-muted leading-relaxed">
+            {tooLarge}
+          </div>
+        )}
+
+        {showPlay && !inline && !blocked && (
           <a
             href={douyinChecking ? undefined : playUrl}
             target="_blank"
@@ -211,7 +229,7 @@ export default function VideoPosterCard({
           </a>
         )}
 
-        {showDownload && (
+        {showDownload && !blocked && (
           <a
             href={douyinChecking ? undefined : playUrl}
             target={inline ? undefined : "_blank"}

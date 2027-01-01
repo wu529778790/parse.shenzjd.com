@@ -59,6 +59,47 @@ export function buildVideoProxyUrl(url: string): string {
   return `/api/video-proxy?url=${encodeURIComponent(url)}`;
 }
 
+/** 代理体积探测结果：tooLarge 为 true 时 message 是给用户看的提示文案 */
+export interface VideoProxyProbe {
+  tooLarge: boolean;
+  message?: string;
+}
+
+/** 探测超时：B站走国内 mirrorhw 节点时首字节可能要 8s 以上（直连超时才回退中继） */
+export const VIDEO_PROXY_PROBE_TIMEOUT_MS = 10_000;
+
+/**
+ * 探测经代理的视频是否超过服务端体积上限（api/video-proxy 对超限请求回 413 JSON，
+ * 默认上限 100MB）。用 1 字节的 Range 请求，只看状态码；放行、限频、上游失败等
+ * 其他结果一律按放行处理，交给随后真实的播放/下载请求自行表现。
+ * 超时 / 网络错误返回 null（结果未知，调用方不要缓存）。
+ */
+export async function probeVideoProxySize(
+  proxyUrl: string
+): Promise<VideoProxyProbe | null> {
+  try {
+    const res = await fetch(proxyUrl, {
+      headers: { Range: "bytes=0-0" },
+      cache: "no-store",
+      signal: AbortSignal.timeout(VIDEO_PROXY_PROBE_TIMEOUT_MS),
+    });
+    if (res.status !== 413) {
+      // 上游若不理会 Range 会回完整文件，立刻取消，别白拉
+      res.body?.cancel().catch(() => {});
+      return { tooLarge: false };
+    }
+    const data = await res.json().catch(() => null);
+    return {
+      tooLarge: true,
+      message:
+        (typeof data?.error === "string" && data.error) ||
+        "视频过大，本站不提供播放和下载",
+    };
+  } catch {
+    return null;
+  }
+}
+
 /**
  * 检测抖音 MP4 直链的 ftyp 头是否被混淆。
  * 抖音 CDN 会随机把 ftyp box 的 size 字段首字节从 0x00 改成 0x01

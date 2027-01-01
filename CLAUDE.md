@@ -81,6 +81,7 @@ Configure in `.env` for full functionality:
 - `RATE_LIMIT_PARSE_BURST` / `_PER_MIN` / `_PER_HOUR` (10 / 30 / 300), `RATE_LIMIT_IMAGE_BURST` / `_PER_MIN` (60 / 120), `RATE_LIMIT_VIDEO_BURST` / `_PER_MIN` (60 / 180), `RATE_LIMIT_BLOCKED_BURST` / `_PER_MIN` (15 / 30) — per-source-IP limits applied in the middleware; in-memory, per process
 - `TRUSTED_PROXY_HOPS` (2) — how many proxies append a hop to `X-Forwarded-For` in front of the app (EdgeOne + OpenResty); decides which hop is the real client
 - `VIDEO_PROXY_IDLE_TIMEOUT_MS` (30000) — how long the video proxy waits for the next upstream chunk before aborting
+- `VIDEO_PROXY_MAX_BYTES` (104857600 = 100MB) — largest file the video proxy will relay; judged on the whole file size (Content-Length, or the Content-Range total on 206), so Range requests cannot bypass it, and unknown-length responses are cut at the limit. The owner's rule: parsing still returns the direct link, but the server does not carry big files for users (one user pulled 1.8GB through the origin in 40 minutes on 2027-01-01). The frontend probes it with a 1-byte Range request (`useVideoProxySizeGuard`) and shows the 413 message instead of a broken player
 
 ## Conventions
 

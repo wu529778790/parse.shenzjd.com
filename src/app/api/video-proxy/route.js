@@ -9,6 +9,10 @@
  * - 支持 Range 请求（浏览器播放/拖动进度条必须），透传 206 Partial Content
  * - 流式转发，不整段缓存到内存，避免大视频占用内存
  * - 透传 Content-Type / Content-Length / Accept-Ranges
+ * - 体积上限：完整文件超过 VIDEO_PROXY_MAX_BYTES（默认 100MB）一律 413 拒绝，按总大小
+ *   判断而不看本次 Range 取多少——播放器分片拉取同样会把整个文件经本机搬一遍。
+ *   解析结果照常返回，只是服务器不替用户搬运大文件（2027-01-01 线上：单个用户经代理
+ *   反复下载一个 >1GB 的 B站视频，4 次共 1.8GB，全部经源站进出）
  * - 超时策略：首字节 30s 快速失败；传输中不设总时长上限（大视频弱网可能传很久），
  *   仅在持续 30s 无新数据时判定挂起并中止（上游停滞记 warn，客户端背压静默）；
  *   客户端断开时同步中止上游并撤掉空闲定时器
@@ -58,6 +62,25 @@ function isDouyinVideoHost(hostname) {
     hostname === "snssdk.com" ||
     hostname.endsWith(".snssdk.com")
   );
+}
+
+/**
+ * 上游响应的完整体积：206 看 Content-Range 的总长（`bytes start-end/total`，
+ * 此时 Content-Length 只是本次分片的长度），否则看 Content-Length。
+ * chunked / 未声明长度的响应返回 null。
+ */
+function upstreamTotalBytes(upstream) {
+  const total = /^bytes\s+\d+-\d+\/(\d+)/i.exec(
+    upstream.headers.get("content-range") || ""
+  )?.[1];
+  if (total) return Number(total);
+  const length = (upstream.headers.get("content-length") || "").trim();
+  return /^\d+$/.test(length) ? Number(length) : null;
+}
+
+function formatSize(bytes) {
+  const mb = bytes / 1024 / 1024;
+  return mb >= 1024 ? `${(mb / 1024).toFixed(2)} GB` : `${Math.round(mb)} MB`;
 }
 
 /**
@@ -171,6 +194,10 @@ export async function GET(request) {
   const IDLE_TIMEOUT_MS =
     Number.parseInt(process.env.VIDEO_PROXY_IDLE_TIMEOUT_MS || "", 10) ||
     30000;
+  // 体积上限（见文件头）：超过即拒绝，不读上游响应体
+  const MAX_BODY_BYTES =
+    Number.parseInt(process.env.VIDEO_PROXY_MAX_BYTES || "", 10) ||
+    100 * 1024 * 1024;
 
   // upstreamController 改为可重新赋值：重试时整组替换。
   // 每次 fetch 前 arm 一个新的首字节超时定时器到当前 controller。
@@ -392,6 +419,26 @@ export async function GET(request) {
     });
   }
 
+  // 体积上限：已知长度时响应头一到就判断，响应体到手即取消，一个分片都不读。
+  const totalBytes = upstreamTotalBytes(upstream);
+  if (totalBytes !== null && totalBytes > MAX_BODY_BYTES) {
+    await upstream.body?.cancel?.().catch(() => {});
+    logThrottled(
+      `video-proxy-too-large:${rateLimitKey(clientIP)}`,
+      10 * 60 * 1000,
+      () =>
+        `video-proxy 拒绝超大视频: size=${totalBytes} host=${target.hostname} ip=${clientIP}`
+    );
+    return Response.json(
+      {
+        error: `视频约 ${formatSize(totalBytes)}，超过本站 ${formatSize(MAX_BODY_BYTES)} 上限，不提供播放和下载`,
+        size: totalBytes,
+        limit: MAX_BODY_BYTES,
+      },
+      { status: 413, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+
   // 空闲超时：传输阶段持续 IDLE_TIMEOUT_MS 没有新分片进入 bodyGuard 才中止上游。
   // 「没数据」分两种，处理不同：
   // - 上游停滞：上一个分片已被下游读走、下游在等下一个，上游却不给 —— 真故障，打 warn；
@@ -439,6 +486,8 @@ export async function GET(request) {
   // TransformStream 的 transform 只在下游拉取时才执行，单看它无法区分
   // 「上游不给数据」和「下游不来取」（见上方空闲超时说明）。
   const guardReader = upstream.body.pipeThrough(bodyGuard).getReader();
+  // 未声明长度的响应只能边传边数：超过上限就地截断（下游拿到被切断的响应体）
+  let bytesDelivered = 0;
   const trackedBody = new ReadableStream({
     async pull(controller) {
       // 下游来取了：上一个分片（如果有）已被读走
@@ -447,6 +496,20 @@ export async function GET(request) {
         const { done, value } = await guardReader.read();
         if (done) {
           controller.close();
+          return;
+        }
+        bytesDelivered += value?.byteLength ?? 0;
+        if (bytesDelivered > MAX_BODY_BYTES) {
+          clearTimeout(timer);
+          logThrottled(
+            `video-proxy-size-cut:${rateLimitKey(clientIP)}`,
+            10 * 60 * 1000,
+            () =>
+              `video-proxy 超大视频传输中被截断: host=${target.hostname} ip=${clientIP}`
+          );
+          const reason = new DOMException("exceeds size limit", "AbortError");
+          upstreamController.abort(reason);
+          controller.error(reason);
           return;
         }
         chunkPendingForClient = true;
